@@ -9,17 +9,11 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   Check,
   CornerUpLeft,
   X,
   SlidersHorizontal,
   Menu,
-  Building2,
-  MessageSquare,
-  ShieldCheck,
-  Tag,
-  Copy,
 } from "lucide-react";
 import type { InboxEmailItem } from "@/app/api/inbox/route";
 
@@ -91,6 +85,51 @@ function getAvatarGradient(name: string): string {
   return AVATAR_GRADIENTS[index];
 }
 
+function cleanReplyBody(raw: string): string {
+  if (!raw) return "";
+
+  const lines = raw.split(/\r?\n/);
+  const resultLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Standard "On [date/sender] wrote:" headers
+    if (/^On\s.+?wrote:\s*$/i.test(trimmed) || /^On\s.+?at\s.+?wrote:\s*$/i.test(trimmed)) {
+      break;
+    }
+    if (/^On\s+/i.test(trimmed) && i + 1 < lines.length && /wrote:\s*$/i.test(lines[i + 1].trim())) {
+      break;
+    }
+
+    // Common email separators
+    if (
+      /^-+\s*Original Message\s*-+/i.test(trimmed) ||
+      /^-+\s*Forwarded Message\s*-+/i.test(trimmed) ||
+      /^_{5,}\s*$/.test(trimmed) ||
+      /^-{5,}\s*$/.test(trimmed)
+    ) {
+      break;
+    }
+
+    // Outlook header blocks: "From: ...", "Sent: ...", "To: ..."
+    if (/^From:\s+/i.test(trimmed) && i + 1 < lines.length && /^(Sent|Date|To|Subject):\s+/i.test(lines[i + 1].trim())) {
+      break;
+    }
+
+    // Quoted lines starting with '>'
+    if (/^>\s*/.test(trimmed)) {
+      break;
+    }
+
+    resultLines.push(line);
+  }
+
+  const cleaned = resultLines.join("\n").trim();
+  return cleaned.length > 0 ? cleaned : raw.trim();
+}
+
 export default function InboxModule({
   connectedEmail,
 }: InboxModuleProps) {
@@ -127,7 +166,6 @@ export default function InboxModule({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
-  const [copiedEmail, setCopiedEmail] = useState(false);
 
   // Quick Reply Composer State inside Email Reading View
   const [showReplyBox, setShowReplyBox] = useState(false);
@@ -136,8 +174,6 @@ export default function InboxModule({
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replySuccess, setReplySuccess] = useState(false);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [showRecipientDetails, setShowRecipientDetails] = useState(false);
 
   // Fetch real email data from /api/inbox
   const fetchEmails = useCallback(async (isManual = false) => {
@@ -261,6 +297,20 @@ export default function InboxModule({
     );
   }, [selectedEmailId, inboxItems, sentItems]);
 
+  // Computed list of messages to display: in Inbox, show ONLY recipient reply messages (no original sent email)
+  const displayMessages = useMemo(() => {
+    if (!selectedEmail) return [];
+    if (activeFolder === "inbox" || selectedEmail.folder === "inbox") {
+      const inboundMsgs = selectedEmail.messages.filter(
+        (m) => m.direction === "inbound" || m.status === "Replied"
+      );
+      if (inboundMsgs.length > 0) {
+        return inboundMsgs;
+      }
+    }
+    return selectedEmail.messages;
+  }, [selectedEmail, activeFolder]);
+
   // Select an email
   const handleOpenEmail = (email: InboxEmailItem) => {
     setSelectedEmailId(email.id);
@@ -270,12 +320,6 @@ export default function InboxModule({
     setReplySuccess(false);
     const prevSub = email.subject || "";
     setReplySubject(prevSub.startsWith("Re:") ? prevSub : `Re: ${prevSub}`);
-  };
-
-  const handleCopyEmail = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedEmail(true);
-    setTimeout(() => setCopiedEmail(false), 2000);
   };
 
   // Send reply handler
@@ -321,31 +365,6 @@ export default function InboxModule({
       setReplyError(err instanceof Error ? err.message : "Failed to send email reply.");
     } finally {
       setIsSendingReply(false);
-    }
-  };
-
-  // Status update handler
-  const handleUpdateStatus = async (newStatus: "Contacted" | "Replied" | "Meeting Booked") => {
-    if (!selectedEmail) return;
-    setUpdatingStatus(true);
-
-    try {
-      const res = await fetch("/api/inbox", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          leadId: selectedEmail.leadId,
-          recipient: selectedEmail.recipientEmail,
-          status: newStatus,
-        }),
-      });
-
-      if (!res.ok) throw new Error("Failed to update status");
-      await fetchEmails();
-    } catch (err) {
-      console.error("[InboxModule] Status update error:", err);
-    } finally {
-      setUpdatingStatus(false);
     }
   };
 
@@ -567,24 +586,6 @@ export default function InboxModule({
               )}
             </button>
           </div>
-
-          {/* Connected User Account Widget */}
-          <div className="pt-3 border-t border-line">
-            <div className="flex items-center gap-2.5 rounded-xl bg-canvas p-2.5 border border-line">
-              <div className="h-7 w-7 rounded-lg bg-green text-white flex items-center justify-center font-bold text-xs shrink-0">
-                {(currentUser.name?.[0] || currentUser.email?.[0] || "U").toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-ink truncate">
-                  {currentUser.name || "Authenticated User"}
-                </p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-green animate-pulse" />
-                  <span className="text-[10px] text-green font-medium">SMTP Active</span>
-                </div>
-              </div>
-            </div>
-          </div>
         </aside>
 
         {/* ========================================================= */}
@@ -592,7 +593,7 @@ export default function InboxModule({
         {/* ========================================================= */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 bg-white overflow-hidden">
           {/* ------------------------------------------------------- */}
-          {/* CASE 1: EMAIL READING VIEW (Gmail / Superhuman Style)    */}
+          {/* CASE 1: EMAIL READING VIEW (Clean Email Style)           */}
           {/* ------------------------------------------------------- */}
           {selectedEmail ? (
             <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-white">
@@ -609,81 +610,21 @@ export default function InboxModule({
                     <span>Back to {activeFolder === "inbox" ? "Inbox" : "Sent"}</span>
                   </button>
                 </div>
-
-                {/* Lead Status Action Switcher */}
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted font-medium hidden sm:inline">Lead stage:</span>
-                  <div className="inline-flex rounded-xl bg-white p-0.5 border border-line text-xs shadow-2xs">
-                    {(["Contacted", "Replied", "Meeting Booked"] as const).map((st) => {
-                      const active = selectedEmail.lead?.status === st || selectedEmail.status === st;
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={updatingStatus}
-                          onClick={() => handleUpdateStatus(st)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                            active
-                              ? "bg-green text-white font-bold shadow-2xs"
-                              : "text-muted hover:text-ink hover:bg-mist"
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
 
               {/* Scrollable Reading Content */}
               <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 max-w-5xl mx-auto w-full">
                 {/* Subject Heading */}
-                <div className="pb-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-serif font-bold tracking-tight text-ink">
-                      {selectedEmail.subject || "(No Subject)"}
-                    </h1>
-                    {selectedEmail.campaignName && (
-                      <div className="flex items-center gap-1.5 mt-1.5 text-xs text-muted">
-                        <Tag className="h-3.5 w-3.5 text-green" />
-                        <span>Campaign: <strong className="text-ink">{selectedEmail.campaignName}</strong></span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="shrink-0 flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                        selectedEmail.status === "Replied"
-                          ? "bg-green-soft text-green border border-sage"
-                          : selectedEmail.status === "Meeting Booked"
-                          ? "bg-gold-soft text-gold border border-amber-200"
-                          : selectedEmail.status === "Failed"
-                          ? "bg-red-50 text-danger border border-red-200"
-                          : "bg-mist text-muted border border-line"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          selectedEmail.status === "Replied"
-                            ? "bg-green"
-                            : selectedEmail.status === "Meeting Booked"
-                            ? "bg-gold"
-                            : selectedEmail.status === "Failed"
-                            ? "bg-danger"
-                            : "bg-muted"
-                        }`}
-                      />
-                      {selectedEmail.status}
-                    </span>
-                  </div>
+                <div className="pb-4 border-b border-line">
+                  <h1 className="text-xl sm:text-2xl font-serif font-bold tracking-tight text-ink">
+                    {selectedEmail.subject || "(No Subject)"}
+                  </h1>
                 </div>
 
                 {/* Message Thread History Cards */}
                 <div className="space-y-4">
-                  {selectedEmail.messages.map((msg, idx) => {
-                    const isLatest = idx === selectedEmail.messages.length - 1;
+                  {displayMessages.map((msg, idx) => {
+                    const isLatest = idx === displayMessages.length - 1;
                     const isOutbound = msg.direction === "outbound";
                     const senderDisplayName = isOutbound
                       ? currentUser.name || "You"
@@ -692,6 +633,8 @@ export default function InboxModule({
                     const recipientAddress = msg.recipient;
                     const avatarInitial = (senderDisplayName[0] || senderAddress[0] || "U").toUpperCase();
                     const avatarGradient = getAvatarGradient(senderDisplayName);
+                    const isReply = msg.direction === "inbound" || msg.status === "Replied";
+                    const displayBody = isReply ? cleanReplyBody(msg.body) : msg.body;
 
                     return (
                       <div
@@ -717,15 +660,8 @@ export default function InboxModule({
                                   &lt;{senderAddress}&gt;
                                 </span>
                               </div>
-                              <div className="text-xs text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <div className="text-xs text-muted mt-0.5">
                                 <span>to <strong className="text-ink">{recipientAddress}</strong></span>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowRecipientDetails((prev) => !prev)}
-                                  className="text-[10px] text-green hover:underline cursor-pointer"
-                                >
-                                  {showRecipientDetails ? "hide details" : "view details"}
-                                </button>
                               </div>
                             </div>
                           </div>
@@ -735,94 +671,16 @@ export default function InboxModule({
                           </div>
                         </div>
 
-                        {/* Collapsible Technical Details */}
-                        {showRecipientDetails && (
-                          <div className="mt-3 rounded-xl bg-mist p-3 text-xs text-muted space-y-1.5 border border-line font-mono text-[11px]">
-                            <div><strong className="text-ink">From:</strong> {senderDisplayName} &lt;{senderAddress}&gt;</div>
-                            <div><strong className="text-ink">To:</strong> {recipientAddress}</div>
-                            <div><strong className="text-ink">Date:</strong> {formatDetailDate(msg.sentAt || msg.createdAt)}</div>
-                            <div><strong className="text-ink">Subject:</strong> {msg.subject}</div>
-                            {msg.messageId && <div><strong className="text-ink">Message-ID:</strong> {msg.messageId}</div>}
-                            <div className="flex items-center gap-1 text-green font-sans text-xs pt-1">
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                              <span>Verified Transport via Google Workspace SMTP</span>
-                            </div>
-                          </div>
-                        )}
-
                         {/* Email Body */}
                         <div className="mt-4 text-sm leading-relaxed text-ink whitespace-pre-wrap font-sans bg-canvas/70 p-4 rounded-xl border border-line/60">
-                          {msg.body}
-                        </div>
-
-                        {/* Message Footer Status */}
-                        <div className="mt-4 pt-3 border-t border-line/60 flex items-center justify-between text-xs text-muted">
-                          <div className="flex items-center gap-1.5">
-                            {msg.status === "Sent" ? (
-                              <span className="flex items-center gap-1 text-green font-semibold">
-                                <Check className="h-3.5 w-3.5" /> Sent via Gmail SMTP
-                              </span>
-                            ) : msg.status === "Failed" ? (
-                              <span className="flex items-center gap-1 text-danger font-semibold">
-                                <AlertCircle className="h-3.5 w-3.5" /> Delivery failed
-                              </span>
-                            ) : (
-                              <span>Status: {msg.status}</span>
-                            )}
-                          </div>
-                          {msg.step !== undefined && (
-                            <span className="text-[11px] text-muted font-mono">Sequence Step {msg.step}</span>
-                          )}
+                          {displayBody}
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* Lead AI ICP Context Card */}
-                {selectedEmail.lead && (
-                  <div className="rounded-2xl border border-sage bg-green-soft/40 p-5 text-xs">
-                    <div className="flex items-center justify-between gap-2 text-green font-bold mb-2">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-green" />
-                        <span className="text-sm">Prospect Research & AI Profile</span>
-                      </div>
-                      <span className="rounded-full bg-sage text-green-dark px-2.5 py-0.5 text-[11px] font-bold">
-                        {selectedEmail.lead.matchScore || 90}% ICP Match
-                      </span>
-                    </div>
-
-                    {selectedEmail.lead.matchReason && (
-                      <p className="text-ink leading-relaxed mb-3">
-                        {selectedEmail.lead.matchReason}
-                      </p>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-sage text-[11px] text-muted">
-                      <div className="flex items-center gap-1.5 truncate">
-                        <Building2 className="h-3.5 w-3.5 text-green shrink-0" />
-                        <span className="truncate text-ink font-medium">{selectedEmail.lead.company || "Company"}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 truncate">
-                        <MessageSquare className="h-3.5 w-3.5 text-green shrink-0" />
-                        <span className="truncate text-ink font-medium">{selectedEmail.lead.jobTitle || "Role"}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 truncate">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyEmail(selectedEmail.recipientEmail)}
-                          className="hover:text-green flex items-center gap-1 cursor-pointer truncate transition-colors"
-                          title="Copy email"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-green shrink-0" />
-                          <span className="font-mono">{copiedEmail ? "Copied!" : selectedEmail.recipientEmail}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Gmail-Style Quick Reply Drawer */}
+                {/* Quick Reply Drawer */}
                 <div className="pt-2">
                   {!showReplyBox ? (
                     <button
@@ -832,10 +690,7 @@ export default function InboxModule({
                     >
                       <CornerUpLeft className="h-4 w-4" />
                       <span>
-                        Reply to{" "}
-                        {selectedEmail.folder === "inbox"
-                          ? selectedEmail.lead?.name || selectedEmail.senderName || selectedEmail.senderEmail
-                          : selectedEmail.lead?.name || selectedEmail.recipientName || selectedEmail.recipientEmail}
+                        Reply
                       </span>
                     </button>
                   ) : (
@@ -843,10 +698,7 @@ export default function InboxModule({
                       <form onSubmit={handleSendReply} className="space-y-4">
                         <div className="flex items-center justify-between pb-3 border-b border-line text-xs">
                           <span className="font-bold text-ink flex items-center gap-1.5 text-sm">
-                            <CornerUpLeft className="h-4 w-4 text-green" /> Reply to{" "}
-                            {selectedEmail.folder === "inbox"
-                              ? selectedEmail.lead?.name || selectedEmail.senderName || selectedEmail.senderEmail
-                              : selectedEmail.lead?.name || selectedEmail.recipientName || selectedEmail.recipientEmail}
+                            <CornerUpLeft className="h-4 w-4 text-green" /> Reply
                           </span>
                           <button
                             type="button"
@@ -860,7 +712,7 @@ export default function InboxModule({
                         {replySuccess && (
                           <div className="rounded-xl bg-green-soft p-3.5 text-xs text-green-dark border border-sage flex items-center gap-2">
                             <CheckCircle2 className="h-4 w-4 text-green shrink-0" />
-                            <span>Reply sent successfully and recorded in timeline.</span>
+                            <span>Reply sent successfully.</span>
                           </div>
                         )}
 
@@ -889,11 +741,7 @@ export default function InboxModule({
                             rows={5}
                             value={replyBody}
                             onChange={(e) => setReplyBody(e.target.value)}
-                            placeholder={`Write your reply to ${
-                              selectedEmail.folder === "inbox"
-                                ? selectedEmail.lead?.name || selectedEmail.senderName || selectedEmail.senderEmail
-                                : selectedEmail.lead?.name || selectedEmail.recipientName || selectedEmail.recipientEmail
-                            }...`}
+                            placeholder="Write your reply..."
                             className="w-full p-3.5 text-xs rounded-xl border border-line bg-canvas text-ink placeholder:text-muted focus:bg-white focus:border-green focus:ring-2 focus:ring-green/15 outline-none resize-none leading-relaxed transition-all"
                             required
                           />
@@ -918,27 +766,22 @@ export default function InboxModule({
                           ))}
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-line">
-                          <span className="text-[11px] text-muted">
-                            Delivers via authenticated Gmail SMTP.
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setShowReplyBox(false)}
-                              className="btn btn-secondary !min-h-0 !py-2 !px-3.5 !text-xs cursor-pointer"
-                            >
-                              Discard
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={isSendingReply || !replyBody.trim()}
-                              className="btn btn-primary !min-h-0 !py-2 !px-4 !text-xs !font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              <span>{isSendingReply ? "Sending..." : "Send Reply"}</span>
-                            </button>
-                          </div>
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
+                          <button
+                            type="button"
+                            onClick={() => setShowReplyBox(false)}
+                            className="btn btn-secondary !min-h-0 !py-2 !px-3.5 !text-xs cursor-pointer"
+                          >
+                            Discard
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isSendingReply || !replyBody.trim()}
+                            className="btn btn-primary !min-h-0 !py-2 !px-4 !text-xs !font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>{isSendingReply ? "Sending..." : "Send Reply"}</span>
+                          </button>
                         </div>
                       </form>
                     </div>

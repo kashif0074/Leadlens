@@ -7,7 +7,6 @@ import {
   Mail,
   Pencil,
   X,
-  Sparkles,
   FileSpreadsheet,
   Upload,
   Users,
@@ -1328,7 +1327,7 @@ function NewCampaignChoiceModal({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {/* Option 1: Campaign with AI */}
+          {/* Option 1: Audience Discovery */}
           <button
             type="button"
             onClick={onSelectAi}
@@ -1336,13 +1335,13 @@ function NewCampaignChoiceModal({
           >
             <div>
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-green-soft text-green shadow-2xs group-hover:scale-105 transition-transform">
-                <Sparkles className="h-5 w-5 text-green" />
+                <Rocket className="h-5 w-5 text-green" />
               </div>
               <h3 className="mt-3 font-serif text-lg font-bold text-ink group-hover:text-green transition-colors">
-                Campaign with AI
+                Audience Discovery Campaign
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Describe your ICP and offer in natural language. Our AI discovers verified prospects, confirms domains, and generates custom emails.
+                Describe your target audience and offer in natural language. Discover verified prospects, confirm domains, and prepare outreach emails.
               </p>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-line/60 pt-3 text-[11px] font-bold text-green">

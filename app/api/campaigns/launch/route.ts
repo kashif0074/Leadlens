@@ -447,6 +447,7 @@ export async function POST(request: NextRequest) {
           step: number;
           subject: string;
           body: string;
+          manuallyEdited?: boolean;
         }[]
       > | null;
 
@@ -537,7 +538,7 @@ export async function POST(request: NextRequest) {
       }
 
       // -------------------------------------------------------
-      // Personalize content
+      // Personalize content for this specific recipient
       // -------------------------------------------------------
       const personalizedStep1 =
         personalizedMap?.[lead.id]?.find(
@@ -545,18 +546,16 @@ export async function POST(request: NextRequest) {
         );
 
       const subjectTemplate =
-        personalizedStep1?.subject ||
+        (personalizedStep1?.manuallyEdited ? personalizedStep1.subject : null) ||
         step1Base?.subject ||
-        "Partnership opportunity with {{company}}";
+        personalizedStep1?.subject ||
+        "Quick question regarding {{company}}";
 
       const bodyTemplate =
-        personalizedStep1?.body ||
+        (personalizedStep1?.manuallyEdited ? personalizedStep1.body : null) ||
         step1Base?.body ||
-        `Hi {{first_name}},
-
-I'm reaching out about the campaign topic at {{company}}. Would a brief conversation be useful?
-
-Regards,`;
+        personalizedStep1?.body ||
+        `Hi {{first_name}},\n\nI'm reaching out about our partnership opportunity given your role as {{job_title}} at {{company}} in {{industry}}. Would a brief conversation be useful?\n\nRegards,`;
 
       const subject = personalizeText(
         subjectTemplate,

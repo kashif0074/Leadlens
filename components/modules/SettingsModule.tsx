@@ -6,7 +6,6 @@ import { useSession, signOut } from "next-auth/react";
 import {
   CheckCircle2,
   Save,
-  User,
   Mail,
   Building2,
   ShieldCheck,

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useSession, signIn } from "next-auth/react";
-import { ArrowLeft, ArrowRight, Loader2, Sparkles, AlertCircle, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Check, AlertCircle, RotateCcw } from "lucide-react";
 import { leadDomain } from "../../lib/leadDisplay";
 import type { Lead } from "../../types";
 import LeadLensLogo from "../common/LeadLensLogo";
@@ -186,7 +186,7 @@ export default function LeadGenerationModule({
     return (
       <main className="flex min-h-screen items-center justify-center bg-canvas px-4 sm:px-6">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green-soft text-green shadow-2xs">
-          <Sparkles className="h-6 w-6 animate-pulse" />
+          <Loader2 className="h-6 w-6 animate-spin" />
         </div>
       </main>
     );
@@ -385,7 +385,7 @@ export default function LeadGenerationModule({
 
             <div className="mt-6">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-green-soft px-3 py-1 text-xs font-bold text-green">
-                <Sparkles className="h-3.5 w-3.5" />
+                <Check className="h-3.5 w-3.5" />
                 <span>All {visibleLeads.length} leads unlocked</span>
               </div>
               <h2 className="mt-3 font-serif text-2xl font-bold tracking-tight text-ink">

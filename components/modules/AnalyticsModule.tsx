@@ -2,16 +2,9 @@
 
 import { useState } from "react";
 import {
-  BarChart2,
-  CheckCircle2,
   Mail,
   Send,
   Users,
-  ShieldCheck,
-  TrendingUp,
-  Building2,
-  Briefcase,
-  AlertCircle,
   Layers,
 } from "lucide-react";
 import type { Campaign, Lead } from "../../types";

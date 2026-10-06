@@ -295,11 +295,11 @@ export async function generateCampaignEmails(
       {
         role: "system",
         content:
-          'Return only valid JSON: {"emails":[{"subject":"...","body":"..."},{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}. Write exactly 3 concise, natural B2B emails: an initial note and two distinct follow-ups. Use only these recipient placeholders where relevant: {{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}. Do not put the example recipient\'s literal details into the reusable copy. Keep each body under 65 words, specific to the campaign brief, professional, conversational, and easy to answer. Do not invent research, prior contact, metrics, customer results, urgency, or offers not present in the brief. Do not use links, tracking language, all-caps emphasis, or deceptive subject lines. Follow-ups must not claim that an earlier message was sent. No markdown or explanation.',
+          'Return only valid JSON: {"emails":[{"subject":"...","body":"..."},{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}. Write exactly 3 concise, natural B2B emails: an initial note and two distinct follow-ups. You MUST use dynamic template placeholders for ALL recipient-specific facts: {{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}. NEVER hardcode any single lead\'s specific name, company, or job title in the reusable sequence copy. Keep each body under 65 words, specific to the campaign offer/brief, professional, conversational, and easy to answer. Do not invent prior contact or fake metrics. Follow-ups must not claim that an earlier message was sent. No markdown or explanation.',
       },
       {
         role: "user",
-        content: `Original campaign brief:\n${prompt}${instructionBlock}\n\nPersonalize for this recipient using these facts without placeholders:\n${JSON.stringify(leadContext[0])}`,
+        content: `Campaign Offer / Brief:\n${prompt}${instructionBlock}\n\nWrite a 3-step outreach email sequence with dynamic personalization tags ({{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}) in both subject lines and bodies so this sequence can be personalized per recipient.`,
       },
     ],
   });

@@ -86,47 +86,93 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
   if (!template) return "";
 
   const firstName =
-    (typeof (lead as { firstName?: string }).firstName === "string" && (lead as { firstName?: string }).firstName) ||
-    lead.name?.trim().split(/\s+/)[0] ||
+    (typeof lead.firstName === "string" && lead.firstName.trim()) ||
+    (typeof lead.name === "string" && lead.name.trim() && !/^Lead \d+$/i.test(lead.name.trim())
+      ? lead.name.trim().split(/\s+/)[0]
+      : "") ||
     "there";
+
   const lastName =
-    (typeof (lead as { lastName?: string }).lastName === "string" && (lead as { lastName?: string }).lastName) ||
-    lead.name?.trim().split(/\s+/).slice(1).join(" ") ||
+    (typeof lead.lastName === "string" && lead.lastName.trim()) ||
+    (typeof lead.name === "string" && lead.name.trim() && !/^Lead \d+$/i.test(lead.name.trim())
+      ? lead.name.trim().split(/\s+/).slice(1).join(" ")
+      : "") ||
     "";
-  const fullName = lead.name?.trim() || firstName;
-  const company = lead.company?.trim() || "your company";
+
+  const fullName =
+    (typeof lead.name === "string" && lead.name.trim() && !/^Lead \d+$/i.test(lead.name.trim()))
+      ? lead.name.trim()
+      : firstName !== "there"
+        ? (lastName ? `${firstName} ${lastName}` : firstName)
+        : "there";
+
+  const company = lead.company?.trim() || "your team";
   const jobTitle = lead.jobTitle?.trim() || lead.role?.trim() || "Executive";
-  const role = lead.jobTitle?.trim() || lead.role?.trim() || "Executive";
-  const seniority = lead.role?.trim() || jobTitle;
+  const role = lead.role?.trim() || lead.jobTitle?.trim() || "Executive";
+  const functionArea = lead.function?.trim() || role;
   const industry = lead.industry?.trim() || "your industry";
-  const location = lead.location?.trim() || lead.city?.trim() || "your region";
+  const location = lead.location?.trim() || lead.city?.trim() || "your area";
   const city = lead.city?.trim() || (location.includes(",") ? location.split(",")[0].trim() : location);
+  const state = lead.state?.trim() || "";
   const country = lead.country?.trim() || (location.includes(",") ? location.split(",").slice(1).join(", ").trim() : "");
   const companySize = lead.companySize?.trim() || "";
   const matchReason = lead.matchReason?.trim() || "";
   const linkedinUrl = lead.linkedinUrl?.trim() || "";
   const email = lead.email?.trim() || "";
+  const domain = lead.domain?.trim() || (email.includes("@") ? email.split("@")[1] : "");
 
   let result = template
+    // Double braces {{tag}}
     .replace(/\{\{\s*first_?name\s*\}\}/gi, firstName)
     .replace(/\{\{\s*last_?name\s*\}\}/gi, lastName)
     .replace(/\{\{\s*name\s*\}\}/gi, fullName)
     .replace(/\{\{\s*full_?name\s*\}\}/gi, fullName)
     .replace(/\{\{\s*company\s*\}\}/gi, company)
     .replace(/\{\{\s*company_?name\s*\}\}/gi, company)
+    .replace(/\{\{\s*org(?:anization)?\s*\}\}/gi, company)
     .replace(/\{\{\s*job_?title\s*\}\}/gi, jobTitle)
     .replace(/\{\{\s*title\s*\}\}/gi, jobTitle)
     .replace(/\{\{\s*role\s*\}\}/gi, role)
-    .replace(/\{\{\s*seniority\s*\}\}/gi, seniority)
+    .replace(/\{\{\s*function\s*\}\}/gi, functionArea)
+    .replace(/\{\{\s*seniority\s*\}\}/gi, role)
     .replace(/\{\{\s*industry\s*\}\}/gi, industry)
     .replace(/\{\{\s*sector\s*\}\}/gi, industry)
     .replace(/\{\{\s*location\s*\}\}/gi, location)
     .replace(/\{\{\s*city\s*\}\}/gi, city)
+    .replace(/\{\{\s*state\s*\}\}/gi, state)
     .replace(/\{\{\s*country\s*\}\}/gi, country)
     .replace(/\{\{\s*company_?size\s*\}\}/gi, companySize)
     .replace(/\{\{\s*match_?reason\s*\}\}/gi, matchReason)
-    .replace(/\{\{\s*linkedin_?(?:url|profile)?\s*\}\}/gi, linkedinUrl)
-    .replace(/\{\{\s*email\s*\}\}/gi, email);
+    .replace(/\{\{\s*linkedin(?:_?(?:url|profile))?\s*\}\}/gi, linkedinUrl)
+    .replace(/\{\{\s*email\s*\}\}/gi, email)
+    .replace(/\{\{\s*domain\s*\}\}/gi, domain)
+
+    // Single braces {tag}
+    .replace(/\{\s*first_?name\s*\}/gi, firstName)
+    .replace(/\{\s*last_?name\s*\}/gi, lastName)
+    .replace(/\{\s*name\s*\}/gi, fullName)
+    .replace(/\{\s*full_?name\s*\}/gi, fullName)
+    .replace(/\{\s*company\s*\}/gi, company)
+    .replace(/\{\s*company_?name\s*\}/gi, company)
+    .replace(/\{\s*job_?title\s*\}/gi, jobTitle)
+    .replace(/\{\s*title\s*\}/gi, jobTitle)
+    .replace(/\{\s*role\s*\}/gi, role)
+    .replace(/\{\s*industry\s*\}/gi, industry)
+    .replace(/\{\s*location\s*\}/gi, location)
+    .replace(/\{\s*city\s*\}/gi, city)
+
+    // Square brackets [tag]
+    .replace(/\[\s*first_?name\s*\]/gi, firstName)
+    .replace(/\[\s*last_?name\s*\]/gi, lastName)
+    .replace(/\[\s*name\s*\]/gi, fullName)
+    .replace(/\[\s*full_?name\s*\]/gi, fullName)
+    .replace(/\[\s*company\s*\]/gi, company)
+    .replace(/\[\s*company_?name\s*\]/gi, company)
+    .replace(/\[\s*job_?title\s*\]/gi, jobTitle)
+    .replace(/\[\s*title\s*\]/gi, jobTitle)
+    .replace(/\[\s*role\s*\]/gi, role)
+    .replace(/\[\s*industry\s*\]/gi, industry)
+    .replace(/\[\s*location\s*\]/gi, location);
 
   // Clean up any remaining unresolved {{tags}}
   result = result.replace(/\{\{\s*[a-zA-Z0-9_-]+\s*\}\}/g, "");
@@ -137,10 +183,13 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
 export function personalizeEmailBody(template: string, lead: Partial<Lead>): string {
   const firstName =
     (typeof lead.firstName === "string" && lead.firstName.trim()) ||
-    lead.name?.trim().split(/\s+/)[0] ||
+    (typeof lead.name === "string" && lead.name.trim() && !/^Lead \d+$/i.test(lead.name.trim())
+      ? lead.name.trim().split(/\s+/)[0]
+      : "") ||
     "there";
+
   const body = personalizeText(template, lead);
-  const greeting = /^\s*(?:hi|hello|dear)\s+[^,\n]+[,!]?[ \t]*/i;
+  const greeting = /^\s*(?:hi|hello|dear|hey)\s+[^,\n]+[,!]?[ \t]*/i;
 
   if (greeting.test(body)) {
     return body.replace(greeting, `Hi ${firstName},\n\n`).trim();

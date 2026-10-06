@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, Sparkles, X } from "lucide-react";
+import { ArrowRight, Loader2, X } from "lucide-react";
 import LeadLensLogo from "../common/LeadLensLogo";
 
 interface PromptOverlayProps {
@@ -88,7 +88,7 @@ export default function PromptOverlay({
           {isGenerating ? (
             <div className="space-y-4 py-16 text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#EAF5EF] text-[#045C5C]">
-                <Sparkles className="h-7 w-7 animate-spin text-[#BC9747]" />
+                <Loader2 className="h-7 w-7 animate-spin text-[#045C5C]" />
               </div>
               <h2 className="font-serif text-2xl font-bold text-[#1B2632]">
                 Analyzing your campaign brief...

@@ -1133,14 +1133,14 @@ export default function LeadManagementView({
                 <span className="chip">{activeDrawerLead.location}</span>
                 <span className="status good">{activeDrawerLead.verificationTag}</span>
                 <span className="rounded-full bg-green-soft px-3 py-1 text-xs font-bold text-green">
-                  {activeDrawerLead.matchScore}% Match
+                  {activeDrawerLead.matchScore}% Fit
                 </span>
               </div>
 
               {/* Why This Lead Matches */}
               <div>
                 <h3 className="text-xs font-bold tracking-wider text-ink uppercase">
-                  AI Fit Rationale
+                  Audience Fit & Background
                 </h3>
                 <p className="mt-2 rounded-2xl border border-line bg-canvas p-4 text-xs sm:text-sm leading-relaxed text-ink">
                   {activeDrawerLead.matchReason}

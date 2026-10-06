@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { db } from "@/lib/db";
 import { generateCampaignEmails } from "@/lib/grok";
-import { personalizeText } from "@/lib/campaigns";
+import { personalizeEmailBody, personalizeText } from "@/lib/campaigns";
 import type { Campaign, Lead } from "@/types";
 
 export const runtime = "nodejs";
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
     // If regeneration instruction provided or sequence is empty, attempt AI generation with fallback
     if (body.instruction || !current.length) {
       try {
-        const generated = await generateCampaignEmails(prompt, [selectedLeads[0]], body.instruction, abortController.signal);
+        const generated = await generateCampaignEmails(prompt, selectedLeads, body.instruction, abortController.signal);
         sequence = generated.map((email, index) => {
           const existing = current[index];
           return existing?.manuallyEdited && !body.instruction?.toLowerCase().includes("replace manually")
@@ -87,8 +87,8 @@ export async function POST(request: NextRequest) {
             step: 1,
             delayDays: 0,
             intervalDays: 0,
-            subject: "A question about {{company}}",
-            body: `Hi {{first_name}},\n\nI'm reaching out about ${prompt} given your {{job_title}} role at {{company}}. Would a brief conversation be useful?\n\nRegards,`,
+            subject: "Quick question regarding {{company}}",
+            body: `Hi {{first_name}},\n\nI'm reaching out about ${prompt} given your role as {{job_title}} at {{company}} in {{industry}}. Would a brief conversation be useful?\n\nRegards,`,
             manuallyEdited: false,
           },
           {
@@ -96,15 +96,15 @@ export async function POST(request: NextRequest) {
             delayDays: 7,
             intervalDays: 7,
             subject: "One more thought for {{company}}",
-            body: `Hi {{first_name}},\n\nOne more note about ${prompt}. If this is relevant to your work at {{company}}, would you be open to a short conversation?\n\nRegards,`,
+            body: `Hi {{first_name}},\n\nFollowing up on my previous note. If this is relevant to your work at {{company}}, would you be open to a short conversation?\n\nRegards,`,
             manuallyEdited: false,
           },
           {
             step: 3,
             delayDays: 10,
             intervalDays: 3,
-            subject: "Should I close the loop, {{first_name}}?",
-            body: `Hi {{first_name}},\n\nIs ${prompt} a priority for your team at {{company}}? If not, no problem; I won't follow up again.\n\nRegards,`,
+            subject: "Should I close the loop for {{company}}?",
+            body: `Hi {{first_name}},\n\nIs ${prompt} currently a priority for your team at {{company}}? If not, no problem at all.\n\nRegards,`,
             manuallyEdited: false,
           },
         ];
@@ -113,14 +113,14 @@ export async function POST(request: NextRequest) {
       sequence = current;
     }
 
-    // Build personalized emails for each lead
+    // Build personalized emails for each lead individually
     const personalizedEmails: Record<string, { step: number; delayDays: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
     for (const lead of selectedLeads) {
       personalizedEmails[lead.id] = sequence.map((email) => ({
         step: email.step,
         delayDays: email.delayDays,
         subject: personalizeText(email.subject, lead),
-        body: personalizeText(email.body, lead),
+        body: personalizeEmailBody(email.body, lead),
         manuallyEdited: email.manuallyEdited ?? false,
       }));
     }
@@ -214,7 +214,7 @@ export async function PATCH(request: NextRequest) {
 
     const existing = await db.campaign.findUnique({
       where: { id: body.campaignId },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, selectedLeads: true },
     });
 
     if (!existing) {
@@ -225,11 +225,31 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden. You do not have access to this campaign." }, { status: 403 });
     }
 
+    let resolvedPersonalized = body.personalizedEmails;
+    if (body.sequence && !resolvedPersonalized) {
+      const storedLeads = (Array.isArray(existing.selectedLeads) ? existing.selectedLeads : []) as Lead[];
+      if (storedLeads.length > 0) {
+        const recomputed: Record<string, { step: number; delayDays: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
+        for (const lead of storedLeads) {
+          if (lead && lead.id) {
+            recomputed[lead.id] = body.sequence.map((email) => ({
+              step: email.step,
+              delayDays: email.delayDays,
+              subject: personalizeText(email.subject, lead),
+              body: personalizeEmailBody(email.body, lead),
+              manuallyEdited: email.manuallyEdited ?? false,
+            }));
+          }
+        }
+        resolvedPersonalized = recomputed;
+      }
+    }
+
     const campaign = await db.campaign.update({
       where: { id: body.campaignId },
       data: {
         ...(body.sequence ? { emails: body.sequence as unknown as object } : {}),
-        ...(body.personalizedEmails ? { personalizedEmails: body.personalizedEmails as unknown as object } : {}),
+        ...(resolvedPersonalized ? { personalizedEmails: resolvedPersonalized as unknown as object } : {}),
         ...(body.selectedLeadIds ? { selectedLeadIds: body.selectedLeadIds } : {}),
         ...(body.connectedEmail !== undefined ? { connectedEmail: body.connectedEmail } : {}),
         ...(body.provider !== undefined ? { provider: body.provider } : {}),

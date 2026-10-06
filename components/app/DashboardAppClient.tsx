@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Sparkles } from "lucide-react";
 import type { AppModule, Campaign, Lead } from "../../types";
+import { personalizeEmailBody, personalizeText } from "../../lib/campaigns";
 import PromptOverlay from "../onboarding/PromptOverlay";
 import AppShell from "../layout/AppShell";
 import type { CampaignLaunchContext } from "../modules/CampaignsModule";
@@ -352,21 +352,11 @@ export default function DashboardAppClient() {
 
     const personalizedEmails: Campaign["personalizedEmails"] = {};
     for (const lead of importedLeads) {
-      const firstName = lead.firstName || lead.name.trim().split(/\s+/)[0] || lead.name;
       personalizedEmails[lead.id] = defaultSequence.map((seq) => ({
         step: seq.step,
         delayDays: seq.delayDays,
-        subject: seq.subject
-          .replace(/\{\{\s*first_?name\s*\}\}/gi, firstName)
-          .replace(/\{\{\s*company\s*\}\}/gi, lead.company || "your team")
-          .replace(/\{\{\s*role\s*\}\}/gi, lead.jobTitle || lead.role || "team")
-          .replace(/\{\{\s*location\s*\}\}/gi, lead.location || "your region"),
-        body: seq.body
-          .replace(/\{\{\s*first_?name\s*\}\}/gi, firstName)
-          .replace(/\{\{\s*company\s*\}\}/gi, lead.company || "your company")
-          .replace(/\{\{\s*role\s*\}\}/gi, lead.jobTitle || lead.role || "Executive")
-          .replace(/\{\{\s*industry\s*\}\}/gi, lead.industry || "your industry")
-          .replace(/\{\{\s*location\s*\}\}/gi, lead.location || "your region"),
+        subject: personalizeText(seq.subject, lead),
+        body: personalizeEmailBody(seq.body, lead),
         manuallyEdited: false,
       }));
     }
@@ -484,7 +474,7 @@ export default function DashboardAppClient() {
       <div className={`flex min-h-screen items-center justify-center px-4 text-center text-sm text-muted ${onboardingGenerating ? "bg-canvas" : "bg-white"}`} role="status">
         {onboardingGenerating ? (
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green-soft text-green shadow-2xs">
-            <Sparkles className="h-6 w-6 animate-pulse" />
+            <span className="h-6 w-6 animate-spin rounded-full border-2 border-green border-t-transparent" />
           </div>
         ) : (
           <div className="flex items-center gap-3">

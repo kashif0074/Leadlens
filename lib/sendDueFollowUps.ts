@@ -129,7 +129,7 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
 
       const personalizedMap = campaign.personalizedEmails as Record<
         string,
-        { step: number; subject: string; body: string }[]
+        { step: number; subject: string; body: string; manuallyEdited?: boolean }[]
       > | null;
 
       const storedLeads = (Array.isArray(campaign.selectedLeads) ? campaign.selectedLeads : []) as unknown as Lead[];
@@ -270,8 +270,8 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
                 const attempt = deliveryRecord.attemptCount + 1;
                 try {
                   const personalizedStep2 = personalizedMap?.[lead.id]?.find((item) => item.step === 2);
-                  const rawSubject = personalizedStep2?.subject || fu1Step.subject || "Following up on my previous note";
-                  const rawBody = personalizedStep2?.body || fu1Step.body || "Following up to see if you have any questions.";
+                  const rawSubject = (personalizedStep2?.manuallyEdited ? personalizedStep2.subject : null) || fu1Step?.subject || personalizedStep2?.subject || "Following up on my previous note";
+                  const rawBody = (personalizedStep2?.manuallyEdited ? personalizedStep2.body : null) || fu1Step?.body || personalizedStep2?.body || "Following up to see if you have any questions.";
                   const subject = personalizeText(rawSubject, lead);
                   const bodyText = personalizeEmailBody(rawBody, lead);
                   const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
@@ -405,8 +405,8 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
                   const attempt = deliveryRecord.attemptCount + 1;
                   try {
                     const personalizedStep3 = personalizedMap?.[lead.id]?.find((item) => item.step === 3);
-                    const rawSubject = personalizedStep3?.subject || fu2Step.subject || "Final note on partnership";
-                    const rawBody = personalizedStep3?.body || fu2Step.body || "One final note in case you would like to connect.";
+                    const rawSubject = (personalizedStep3?.manuallyEdited ? personalizedStep3.subject : null) || fu2Step?.subject || personalizedStep3?.subject || "Final note on partnership";
+                    const rawBody = (personalizedStep3?.manuallyEdited ? personalizedStep3.body : null) || fu2Step?.body || personalizedStep3?.body || "One final note in case you would like to connect.";
                     const subject = personalizeText(rawSubject, lead);
                     const bodyText = personalizeEmailBody(rawBody, lead);
                     const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
