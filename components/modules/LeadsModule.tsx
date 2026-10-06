@@ -11,7 +11,12 @@ interface LeadsModuleProps {
   onSendMail?: (selectedLeads: Lead[]) => void;
 }
 
-export default function LeadsModule({ leads, connectedEmail, initialSelectedIds, onSendMail }: LeadsModuleProps) {
+export default function LeadsModule({
+  leads,
+  connectedEmail: _connectedEmail,
+  initialSelectedIds,
+  onSendMail,
+}: LeadsModuleProps) {
   const importedOnly = leads.length > 0 && leads.every((lead) => lead.importSource === "csv");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(initialSelectedIds && initialSelectedIds.length > 0 ? initialSelectedIds : leads.map((l) => l.id)),
@@ -36,26 +41,25 @@ export default function LeadsModule({ leads, connectedEmail, initialSelectedIds,
   };
 
   return (
-    <div className="w-full space-y-5">
-      <div>
-        <p className="eyebrow">Workplace · Leads</p>
-        <h1 className="font-serif text-2xl font-bold text-ink">{importedOnly ? "Imported leads" : "All generated leads"}</h1>
-        <p className="mt-1 text-sm text-muted">
-          {importedOnly ? "Showing the contacts imported from your CSV." : "Search and filter the loaded lead list. One lead is shown per row."}
-        </p>
-      </div>
-
-      {connectedEmail && (
-        <div className="rounded-2xl border border-green/20 bg-green-soft p-4 text-sm text-green-dark">
-          <strong>Saved sending email:</strong> {connectedEmail}
-        </div>
-      )}
+    <div className="w-full space-y-4">
+      {/* User feedback alert */}
       {feedback && (
-        <div className="rounded-2xl border border-line bg-white p-4 text-sm text-ink" role="status">
-          {feedback}
+        <div
+          className="flex items-center justify-between rounded-2xl border border-gold/30 bg-gold-soft/60 p-4 text-sm font-medium text-ink shadow-2xs animate-in fade-in duration-200"
+          role="status"
+        >
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback("")}
+            className="cursor-pointer text-xs font-bold text-muted hover:text-ink"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
+      {/* Leads Management Table & Filtering */}
       <LeadManagementView
         leads={leads}
         selectedLeadIds={selectedIds}

@@ -72,7 +72,7 @@ function FilterTypeahead({
       : [];
 
   return (
-    <>
+    <div className="space-y-2">
       {selected.size > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {Array.from(selected).map((value) => (
@@ -80,29 +80,30 @@ function FilterTypeahead({
               key={value}
               type="button"
               onClick={() => onToggle(value)}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-green px-2.5 py-0.5 text-[11px] font-bold text-white"
+              className="inline-flex max-w-full items-center gap-1 rounded-full bg-green px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-2xs transition-transform hover:scale-[1.02] cursor-pointer"
             >
               <span className="truncate">{value}</span>
-              <X className="h-2.5 w-2.5 shrink-0" />
+              <X className="h-2.5 w-2.5 shrink-0 opacity-80 hover:opacity-100" />
             </button>
           ))}
         </div>
       )}
+
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-muted" />
+        <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-muted/70" />
         <input
           type="search"
           placeholder={placeholder}
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           autoComplete="off"
-          className="w-full rounded-xl border border-line bg-canvas py-1.5 pl-8 pr-7 text-xs text-ink placeholder:text-muted/70 focus:border-green focus:bg-white focus:outline-none"
+          className="w-full rounded-xl border border-line bg-canvas py-2 pl-8 pr-7 text-xs text-ink placeholder:text-muted/60 focus:border-green focus:bg-white focus:outline-none transition-colors"
         />
         {search && (
           <button
             type="button"
             onClick={() => onSearchChange("")}
-            className="absolute right-2.5 top-2 text-muted hover:text-ink cursor-pointer"
+            className="absolute right-2.5 top-2.5 text-muted hover:text-ink cursor-pointer p-0.5 rounded-full hover:bg-mist"
             aria-label="Clear search"
           >
             <X className="h-3 w-3" />
@@ -111,35 +112,35 @@ function FilterTypeahead({
       </div>
 
       {query.length > 0 && (
-        <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+        <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
           {matches.map((opt) => {
             const isChecked = selected.has(opt.value);
             return (
               <label
                 key={opt.value}
-                className="flex items-center justify-between gap-2 rounded-lg p-1.5 hover:bg-mist cursor-pointer"
+                className="flex items-center justify-between gap-2 rounded-lg p-1.5 hover:bg-mist/80 cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <input
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => onToggle(opt.value)}
-                    className="h-3.5 w-3.5 rounded accent-green cursor-pointer shrink-0"
+                    className="h-3.5 w-3.5 rounded border-line text-green accent-green cursor-pointer shrink-0"
                   />
-                  <span className="text-xs text-ink truncate">{opt.value}</span>
+                  <span className="text-xs text-ink truncate font-medium">{opt.value}</span>
                 </div>
-                <span className="rounded-full bg-mist border border-line px-1.5 py-0.2 text-[10px] font-semibold text-muted shrink-0">
+                <span className="rounded-full bg-mist border border-line/70 px-2 py-0.5 text-[10px] font-semibold text-muted shrink-0">
                   {opt.count}
                 </span>
               </label>
             );
           })}
           {matches.length === 0 && (
-            <p className="text-[11px] text-muted italic">No matching options</p>
+            <p className="text-[11px] text-muted/80 italic py-1 px-1">No matching options</p>
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -157,10 +158,8 @@ export default function LeadManagementView({
   readOnly = false,
   campaignSetupScreen = false,
 }: LeadManagementViewProps) {
-  // Global search & sort
-  const [searchQuery, setSearchQuery] = useState("");
+  // Sort state
   const [selectedSort, setSelectedSort] = useState<SortKey>("match");
-  const [showGlobalSuggestions, setShowGlobalSuggestions] = useState(false);
 
   // The 5 Required Filter States (Multi-select)
   const [selectedIndustries, setSelectedIndustries] = useState<Set<string>>(new Set());
@@ -334,7 +333,6 @@ export default function LeadManagementView({
 
   // Reset all filters
   const resetFilters = () => {
-    setSearchQuery("");
     setSelectedSort("match");
     setSelectedIndustries(new Set());
     setSelectedGeographies(new Set());
@@ -355,35 +353,8 @@ export default function LeadManagementView({
       return [...leads].sort((a, b) => b.matchScore - a.matchScore);
     }
 
-    const query = searchQuery.trim().toLowerCase();
-
     return leads
       .filter((lead) => {
-        // Global search query
-        if (query) {
-          const fn = getLeadFunction(lead);
-          const hq = getLeadHeadquarters(lead);
-          const haystack = [
-            lead.name,
-            lead.company,
-            lead.jobTitle,
-            lead.role,
-            fn,
-            lead.industry,
-            lead.country,
-            lead.state,
-            lead.city,
-            lead.location,
-            hq,
-            lead.email,
-            leadDomain(lead),
-          ]
-            .join(" ")
-            .toLowerCase();
-
-          if (!haystack.includes(query)) return false;
-        }
-
         // 1. Industry (Multi-select)
         if (selectedIndustries.size > 0 && !selectedIndustries.has(lead.industry)) {
           return false;
@@ -436,7 +407,6 @@ export default function LeadManagementView({
     leads,
     readOnly,
     showFilters,
-    searchQuery,
     selectedIndustries,
     selectedGeographies,
     selectedSeniorities,
@@ -503,123 +473,6 @@ export default function LeadManagementView({
     selectedHeadquarters,
   ]);
 
-  // Autocomplete suggestions for top search bar (matching suggestions appear dynamically from the 1st typed character)
-  const globalSuggestions = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query || query.length < 1) return [];
-
-    const suggestions: { label: string; type: string; onSelect: () => void }[] = [];
-
-    // Check industries
-    for (const opt of availableIndustries) {
-      if (opt.value.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: opt.value,
-          type: "Industry",
-          onSelect: () => {
-            setSelectedIndustries((curr) => new Set(curr).add(opt.value));
-            setSearchQuery("");
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    // Check geography
-    for (const opt of availableGeographies) {
-      if (opt.value.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: opt.value,
-          type: "Geography",
-          onSelect: () => {
-            setSelectedGeographies((curr) => new Set(curr).add(opt.value));
-            setSearchQuery("");
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    // Check seniority
-    for (const opt of availableSeniorities) {
-      if (opt.value.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: opt.value,
-          type: "Seniority",
-          onSelect: () => {
-            setSelectedSeniorities((curr) => new Set(curr).add(opt.value));
-            setSearchQuery("");
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    // Check function
-    for (const opt of availableFunctions) {
-      if (opt.value.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: opt.value,
-          type: "Function",
-          onSelect: () => {
-            setSelectedFunctions((curr) => new Set(curr).add(opt.value));
-            setSearchQuery("");
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    // Check headquarters
-    for (const opt of availableHeadquarters) {
-      if (opt.value.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: opt.value,
-          type: "Headquarters",
-          onSelect: () => {
-            setSelectedHeadquarters((curr) => new Set(curr).add(opt.value));
-            setSearchQuery("");
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    // Check lead names and companies
-    for (const lead of leads) {
-      if (lead.name.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: lead.name,
-          type: `Lead (${lead.company})`,
-          onSelect: () => {
-            setSearchQuery(lead.name);
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-      if (lead.company.toLowerCase().includes(query)) {
-        suggestions.push({
-          label: lead.company,
-          type: "Company",
-          onSelect: () => {
-            setSearchQuery(lead.company);
-            setShowGlobalSuggestions(false);
-          },
-        });
-      }
-    }
-
-    return suggestions.slice(0, 8);
-  }, [
-    searchQuery,
-    availableIndustries,
-    availableGeographies,
-    availableSeniorities,
-    availableFunctions,
-    availableHeadquarters,
-    leads,
-  ]);
-
   const filteredIds = filteredLeads.map((lead) => lead.id);
   const allFilteredSelected =
     filteredLeads.length > 0 && filteredLeads.every((lead) => selectedLeadIds.has(lead.id));
@@ -633,99 +486,19 @@ export default function LeadManagementView({
     (selectedHeadquarters.size > 0 ? 1 : 0);
 
   return (
-    <div className={`${campaignSetupScreen ? "w-full min-w-0" : ""} space-y-4 text-ink`}>
-      {/* Top Search & Filter Bar */}
-      <div className={`${showFilters ? "flex" : "hidden"} w-full flex-col gap-3 sm:flex-row sm:items-center`}>
-        <div className="relative min-w-0 flex-1">
-          <Search className="absolute left-4 top-3.5 h-4 w-4 text-muted" />
-          <input
-            type="search"
-            placeholder="Search leads by name, company, industry, function, seniority, location, or domain..."
-            value={searchQuery}
-            onChange={(event) => {
-              setSearchQuery(event.target.value);
-              setShowGlobalSuggestions(true);
-            }}
-            onFocus={() => setShowGlobalSuggestions(true)}
-            onBlur={() => setTimeout(() => setShowGlobalSuggestions(false), 200)}
-            className="w-full rounded-2xl border border-line bg-white py-3 pl-11 pr-10 text-xs sm:text-sm text-ink shadow-2xs placeholder:text-muted/70 focus:border-green focus:outline-none"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="absolute right-3 top-3 rounded-full p-0.5 text-muted hover:bg-mist hover:text-ink cursor-pointer"
-              onClick={() => setSearchQuery("")}
-              aria-label="Clear search"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-
-          {/* Autocomplete suggestions dropdown */}
-          {showGlobalSuggestions && globalSuggestions.length > 0 && (
-            <div className="absolute top-full left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto rounded-2xl border border-line bg-white shadow-xl">
-              <div className="px-3 py-2 text-[10px] font-bold text-muted uppercase tracking-wider border-b border-line bg-canvas">
-                Suggested Filters & Matches
-              </div>
-              {globalSuggestions.map((item, index) => (
-                <button
-                  key={`${item.type}-${item.label}-${index}`}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    item.onSelect();
-                  }}
-                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs hover:bg-mist cursor-pointer transition-colors"
-                >
-                  <span className="font-semibold text-ink truncate">{item.label}</span>
-                  <span className="rounded-full bg-mist border border-line px-2 py-0.5 text-[10px] font-medium text-muted shrink-0 ml-2">
-                    {item.type}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Sort Selector */}
-        <select
-          value={selectedSort}
-          onChange={(event) => setSelectedSort(event.target.value as SortKey)}
-          className="w-full rounded-2xl border border-line bg-white px-3.5 py-3 text-xs text-ink shadow-2xs focus:border-green focus:outline-none sm:w-48 cursor-pointer"
-        >
-          <option value="match">Sort: Best match</option>
-          <option value="name">Sort: Lead name</option>
-          <option value="company">Sort: Company</option>
-        </select>
-
-        {/* Mobile Filter Toggle */}
-        <button
-          type="button"
-          className="btn btn-secondary lg:hidden cursor-pointer"
-          onClick={() => setFiltersOpen((value) => !value)}
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          <span>Filters</span>
-          {activeFilters.length > 0 && (
-            <span className="rounded-full bg-green text-white px-2 py-0.5 text-[10px] font-bold">
-              {activeFilters.length}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Active Filter Chips Bar */}
+    <div className={`${campaignSetupScreen ? "w-full min-w-0" : ""} space-y-3.5 text-ink`}>
+      {/* Active Filter Chips Bar (rendered cleanly when filters are active) */}
       {showFilters && activeFilters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white/70 p-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white/80 p-2.5 sm:px-4 sm:py-2.5 shadow-2xs backdrop-blur-xs">
           <span className="text-xs font-semibold text-muted">Active filters:</span>
           {activeFilters.map((chip) => (
             <button
               key={chip.id}
               type="button"
               onClick={chip.onRemove}
-              className="inline-flex items-center gap-1.5 rounded-full border border-green/30 bg-green-soft px-3 py-1 text-xs font-semibold text-green hover:bg-green-soft/70 cursor-pointer transition-all"
+              className="inline-flex items-center gap-1.5 rounded-full border border-green/25 bg-green-soft px-2.5 py-0.5 text-xs font-medium text-green-dark hover:border-green/40 hover:bg-green-soft/80 transition-all cursor-pointer shadow-2xs"
             >
-              <span className="text-[10px] font-bold uppercase tracking-wider text-green-dark">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-green-dark/80">
                 {chip.category}:
               </span>
               <span>{chip.label}</span>
@@ -735,7 +508,7 @@ export default function LeadManagementView({
           <button
             type="button"
             onClick={resetFilters}
-            className="flex items-center gap-1 text-xs font-bold text-green hover:underline cursor-pointer ml-auto"
+            className="flex items-center gap-1 text-xs font-bold text-green hover:text-green-dark hover:underline cursor-pointer ml-auto transition-colors"
           >
             <RotateCcw className="h-3 w-3" />
             Clear all filters
@@ -743,273 +516,306 @@ export default function LeadManagementView({
         </div>
       )}
 
-      {/* Layout Grid: Sidebar Filters & Leads Table */}
-      <div className={
-        showFilters
-          ? (campaignSetupScreen
-              ? "grid w-full min-w-0 gap-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)]"
-              : "flex flex-col items-start gap-5 lg:flex-row")
-          : "w-full min-w-0"
-      }>
+      {/* Layout Grid: Sidebar Filters & Leads Table (starts cleanly at top) */}
+      <div
+        className={
+          showFilters
+            ? (campaignSetupScreen
+                ? "grid w-full min-w-0 gap-5 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)]"
+                : "flex flex-col items-start gap-5 lg:flex-row")
+            : "w-full min-w-0"
+        }
+      >
         {/* ========================================================= */}
         {/* FILTER SIDEBAR                                            */}
         {/* ========================================================= */}
         {showFilters && (
           <aside
-            className={`${filtersOpen ? "block" : "hidden"} w-full shrink-0 space-y-4 rounded-3xl border border-line bg-white p-5 text-xs shadow-xs ${campaignSetupScreen ? "lg:block" : "lg:block lg:w-80"}`}
+            className={`${filtersOpen ? "block" : "hidden"} w-full shrink-0 space-y-3.5 rounded-3xl border border-line bg-white p-5 text-xs shadow-xs lg:sticky lg:top-4 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto ${
+              campaignSetupScreen ? "lg:block" : "lg:block lg:w-80"
+            }`}
           >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-line pb-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-ink">
-              <SlidersHorizontal className="h-4 w-4 text-green" />
-              <span>Filters</span>
-              {totalActiveFilterCategories > 0 && (
-                <span className="rounded-full bg-green text-white px-2 py-0.5 text-[10px] font-bold">
-                  {totalActiveFilterCategories} active
-                </span>
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-line/80 pb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-ink">
+                <SlidersHorizontal className="h-4 w-4 text-green" />
+                <span>Filters</span>
+                {totalActiveFilterCategories > 0 && (
+                  <span className="rounded-full bg-green text-white px-2 py-0.5 text-[10px] font-bold">
+                    {totalActiveFilterCategories} active
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="flex cursor-pointer items-center gap-1 text-[11px] font-bold text-green hover:text-green-dark hover:underline transition-colors"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset
+              </button>
+            </div>
+
+            {/* ========================================================= */}
+            {/* 1. INDUSTRY FILTER                                        */}
+            {/* ========================================================= */}
+            <div className="space-y-2 border-b border-line/70 pb-3.5">
+              <button
+                type="button"
+                onClick={() => toggleSection("industry")}
+                className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Users className="h-3.5 w-3.5 text-green" />
+                  <span>Industry</span>
+                  {selectedIndustries.size > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {selectedIndustries.size}
+                    </span>
+                  )}
+                </div>
+                {openSections.industry ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted" />
+                )}
+              </button>
+
+              {openSections.industry && (
+                <div className="space-y-2 pt-1">
+                  <FilterTypeahead
+                    options={availableIndustries}
+                    search={industrySearch}
+                    onSearchChange={setIndustrySearch}
+                    selected={selectedIndustries}
+                    onToggle={(value) =>
+                      toggleSetItem(selectedIndustries, setSelectedIndustries, value)
+                    }
+                    placeholder="Search industries..."
+                  />
+                </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="flex cursor-pointer items-center gap-1 text-[11px] font-bold text-green hover:underline"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Reset
-            </button>
-          </div>
 
-          {/* ========================================================= */}
-          {/* 1. INDUSTRY FILTER                                        */}
-          {/* ========================================================= */}
-          <div className="space-y-2 border-b border-line pb-4">
-            <button
-              type="button"
-              onClick={() => toggleSection("industry")}
-              className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green"
-            >
-              <div className="flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-green" />
-                <span>Industry</span>
-                {selectedIndustries.size > 0 && (
-                  <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
-                    {selectedIndustries.size}
-                  </span>
+            {/* ========================================================= */}
+            {/* 2. GEOGRAPHY FILTER                                       */}
+            {/* ========================================================= */}
+            <div className="space-y-2 border-b border-line/70 pb-3.5">
+              <button
+                type="button"
+                onClick={() => toggleSection("geography")}
+                className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-3.5 w-3.5 text-green" />
+                  <span>Geography</span>
+                  {selectedGeographies.size > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {selectedGeographies.size}
+                    </span>
+                  )}
+                </div>
+                {openSections.geography ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted" />
                 )}
-              </div>
-              {openSections.industry ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </button>
+
+              {openSections.geography && (
+                <div className="space-y-2 pt-1">
+                  <FilterTypeahead
+                    options={availableGeographies}
+                    search={geographySearch}
+                    onSearchChange={setGeographySearch}
+                    selected={selectedGeographies}
+                    onToggle={(value) =>
+                      toggleSetItem(selectedGeographies, setSelectedGeographies, value)
+                    }
+                    placeholder="Search countries / regions..."
+                  />
+                </div>
               )}
-            </button>
+            </div>
 
-            {openSections.industry && (
-              <div className="space-y-2 pt-1">
-                <FilterTypeahead
-                  options={availableIndustries}
-                  search={industrySearch}
-                  onSearchChange={setIndustrySearch}
-                  selected={selectedIndustries}
-                  onToggle={(value) =>
-                    toggleSetItem(selectedIndustries, setSelectedIndustries, value)
-                  }
-                  placeholder="Search industries..."
-                />
-              </div>
-            )}
-          </div>
-
-          {/* ========================================================= */}
-          {/* 2. GEOGRAPHY FILTER                                       */}
-          {/* ========================================================= */}
-          <div className="space-y-2 border-b border-line pb-4">
-            <button
-              type="button"
-              onClick={() => toggleSection("geography")}
-              className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green"
-            >
-              <div className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-green" />
-                <span>Geography</span>
-                {selectedGeographies.size > 0 && (
-                  <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
-                    {selectedGeographies.size}
-                  </span>
+            {/* ========================================================= */}
+            {/* 3. SENIORITY LEVEL FILTER                                 */}
+            {/* ========================================================= */}
+            <div className="space-y-2 border-b border-line/70 pb-3.5">
+              <button
+                type="button"
+                onClick={() => toggleSection("seniority")}
+                className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Award className="h-3.5 w-3.5 text-green" />
+                  <span>Seniority Level</span>
+                  {selectedSeniorities.size > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {selectedSeniorities.size}
+                    </span>
+                  )}
+                </div>
+                {openSections.seniority ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted" />
                 )}
-              </div>
-              {openSections.geography ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </button>
+
+              {openSections.seniority && (
+                <div className="space-y-2 pt-1">
+                  <FilterTypeahead
+                    options={availableSeniorities}
+                    search={senioritySearch}
+                    onSearchChange={setSenioritySearch}
+                    selected={selectedSeniorities}
+                    onToggle={(value) =>
+                      toggleSetItem(selectedSeniorities, setSelectedSeniorities, value)
+                    }
+                    placeholder="Search seniority levels..."
+                  />
+                </div>
               )}
-            </button>
+            </div>
 
-            {openSections.geography && (
-              <div className="space-y-2 pt-1">
-                <FilterTypeahead
-                  options={availableGeographies}
-                  search={geographySearch}
-                  onSearchChange={setGeographySearch}
-                  selected={selectedGeographies}
-                  onToggle={(value) =>
-                    toggleSetItem(selectedGeographies, setSelectedGeographies, value)
-                  }
-                  placeholder="Search countries / regions..."
-                />
-              </div>
-            )}
-          </div>
-
-          {/* ========================================================= */}
-          {/* 3. SENIORITY LEVEL FILTER                                 */}
-          {/* ========================================================= */}
-          <div className="space-y-2 border-b border-line pb-4">
-            <button
-              type="button"
-              onClick={() => toggleSection("seniority")}
-              className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green"
-            >
-              <div className="flex items-center gap-1.5">
-                <Award className="h-3.5 w-3.5 text-green" />
-                <span>Seniority Level</span>
-                {selectedSeniorities.size > 0 && (
-                  <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
-                    {selectedSeniorities.size}
-                  </span>
+            {/* ========================================================= */}
+            {/* 4. FUNCTION FILTER                                        */}
+            {/* ========================================================= */}
+            <div className="space-y-2 border-b border-line/70 pb-3.5">
+              <button
+                type="button"
+                onClick={() => toggleSection("function")}
+                className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-green" />
+                  <span>Function</span>
+                  {selectedFunctions.size > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {selectedFunctions.size}
+                    </span>
+                  )}
+                </div>
+                {openSections.function ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted" />
                 )}
-              </div>
-              {openSections.seniority ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </button>
+
+              {openSections.function && (
+                <div className="space-y-2 pt-1">
+                  <FilterTypeahead
+                    options={availableFunctions}
+                    search={functionSearch}
+                    onSearchChange={setFunctionSearch}
+                    selected={selectedFunctions}
+                    onToggle={(value) =>
+                      toggleSetItem(selectedFunctions, setSelectedFunctions, value)
+                    }
+                    placeholder="Search functions / departments..."
+                  />
+                </div>
               )}
-            </button>
+            </div>
 
-            {openSections.seniority && (
-              <div className="space-y-2 pt-1">
-                <FilterTypeahead
-                  options={availableSeniorities}
-                  search={senioritySearch}
-                  onSearchChange={setSenioritySearch}
-                  selected={selectedSeniorities}
-                  onToggle={(value) =>
-                    toggleSetItem(selectedSeniorities, setSelectedSeniorities, value)
-                  }
-                  placeholder="Search seniority levels..."
-                />
-              </div>
-            )}
-          </div>
-
-          {/* ========================================================= */}
-          {/* 4. FUNCTION FILTER                                        */}
-          {/* ========================================================= */}
-          <div className="space-y-2 border-b border-line pb-4">
-            <button
-              type="button"
-              onClick={() => toggleSection("function")}
-              className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green"
-            >
-              <div className="flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-green" />
-                <span>Function</span>
-                {selectedFunctions.size > 0 && (
-                  <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
-                    {selectedFunctions.size}
-                  </span>
+            {/* ========================================================= */}
+            {/* 5. COMPANY HEADQUARTERS FILTER                            */}
+            {/* ========================================================= */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => toggleSection("headquarters")}
+                className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-3.5 w-3.5 text-green" />
+                  <span>Company Headquarters</span>
+                  {selectedHeadquarters.size > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {selectedHeadquarters.size}
+                    </span>
+                  )}
+                </div>
+                {openSections.headquarters ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted" />
                 )}
-              </div>
-              {openSections.function ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted" />
+              </button>
+
+              {openSections.headquarters && (
+                <div className="space-y-2 pt-1">
+                  <FilterTypeahead
+                    options={availableHeadquarters}
+                    search={hqSearch}
+                    onSearchChange={setHqSearch}
+                    selected={selectedHeadquarters}
+                    onToggle={(value) =>
+                      toggleSetItem(selectedHeadquarters, setSelectedHeadquarters, value)
+                    }
+                    placeholder="Search headquarters..."
+                  />
+                </div>
               )}
-            </button>
-
-            {openSections.function && (
-              <div className="space-y-2 pt-1">
-                <FilterTypeahead
-                  options={availableFunctions}
-                  search={functionSearch}
-                  onSearchChange={setFunctionSearch}
-                  selected={selectedFunctions}
-                  onToggle={(value) =>
-                    toggleSetItem(selectedFunctions, setSelectedFunctions, value)
-                  }
-                  placeholder="Search functions / departments..."
-                />
-              </div>
-            )}
-          </div>
-
-          {/* ========================================================= */}
-          {/* 5. COMPANY HEADQUARTERS FILTER                            */}
-          {/* ========================================================= */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => toggleSection("headquarters")}
-              className="flex w-full items-center justify-between text-left font-bold text-ink cursor-pointer hover:text-green"
-            >
-              <div className="flex items-center gap-1.5">
-                <Building2 className="h-3.5 w-3.5 text-green" />
-                <span>Company Headquarters</span>
-                {selectedHeadquarters.size > 0 && (
-                  <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
-                    {selectedHeadquarters.size}
-                  </span>
-                )}
-              </div>
-              {openSections.headquarters ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted" />
-              )}
-            </button>
-
-            {openSections.headquarters && (
-              <div className="space-y-2 pt-1">
-                <FilterTypeahead
-                  options={availableHeadquarters}
-                  search={hqSearch}
-                  onSearchChange={setHqSearch}
-                  selected={selectedHeadquarters}
-                  onToggle={(value) =>
-                    toggleSetItem(selectedHeadquarters, setSelectedHeadquarters, value)
-                  }
-                  placeholder="Search headquarters..."
-                />
-              </div>
-            )}
-          </div>
-        </aside>
+            </div>
+          </aside>
         )}
 
         {/* ========================================================= */}
         {/* LEADS TABLE & CONTROLS                                    */}
         {/* ========================================================= */}
         <div className="flex min-w-0 w-full flex-1 flex-col overflow-hidden rounded-3xl border border-line bg-white shadow-xs">
-          {/* Table Top Counter */}
-          <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-3 text-xs text-muted sm:px-6">
+          {/* Table Top Header & Controls Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas/80 px-4 py-2.5 sm:px-5 text-xs text-muted backdrop-blur-xs min-h-[48px]">
             <div className="flex items-center gap-2">
               <span>
-                Showing <strong className="text-ink font-bold">{filteredLeads.length}</strong> of{" "}
-                {leads.length} loaded prospects
+                Showing <strong className="font-bold text-ink">{filteredLeads.length}</strong> of{" "}
+                <strong className="font-bold text-ink">{leads.length}</strong> loaded prospects
               </span>
               {showFilters && filteredLeads.length !== leads.length && (
-                <span className="rounded-full bg-green-soft px-2 py-0.5 text-[10px] font-bold text-green">
+                <span className="rounded-full bg-green-soft border border-green/20 px-2.5 py-0.5 text-[10px] font-bold text-green">
                   Filtered
                 </span>
               )}
             </div>
-            {showFilters && searchQuery && <span>Search: “{searchQuery}”</span>}
+
+            <div className="flex items-center gap-2">
+              {/* Mobile Filter Toggle */}
+              {showFilters && (
+                <button
+                  type="button"
+                  className="btn btn-secondary lg:hidden cursor-pointer shrink-0 !min-h-[34px] !py-1.5 !px-2.5 text-xs"
+                  onClick={() => setFiltersOpen((value) => !value)}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-green" />
+                  <span>Filters</span>
+                  {activeFilters.length > 0 && (
+                    <span className="rounded-full bg-green text-white px-1.5 py-0.2 text-[10px] font-bold">
+                      {activeFilters.length}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {/* Sort Selector */}
+              <select
+                value={selectedSort}
+                onChange={(event) => setSelectedSort(event.target.value as SortKey)}
+                className="rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink shadow-2xs focus:border-green focus:outline-none cursor-pointer transition-colors"
+              >
+                <option value="match">Sort: Best match</option>
+                <option value="name">Sort: Lead name</option>
+                <option value="company">Sort: Company</option>
+              </select>
+            </div>
           </div>
 
           {/* Table Container */}
           <div className="overflow-x-auto w-full">
             <table className="w-full min-w-[960px] border-collapse text-left text-xs">
-              <thead className="border-b border-line bg-mist/60 text-[11px] font-bold uppercase tracking-wider text-muted/90">
+              <thead className="sticky top-0 z-10 border-b border-line bg-mist/70 backdrop-blur-md text-[11px] font-bold uppercase tracking-wider text-muted/90">
                 <tr>
                   {!readOnly && (
                     <th className="w-12 py-3.5 pl-4 pr-2 text-center">
@@ -1042,7 +848,7 @@ export default function LeadManagementView({
                   <th className="py-3.5 px-4 font-bold text-ink/80">Location</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line/60">
+              <tbody className="divide-y divide-line/60 bg-white">
                 {filteredLeads.map((lead) => {
                   const checked = !readOnly && selectedLeadIds.has(lead.id);
                   const initials = getInitials(lead.name);
@@ -1054,12 +860,23 @@ export default function LeadManagementView({
                       onClick={readOnly ? undefined : () => onToggleLead(lead.id)}
                       onMouseEnter={readOnly ? undefined : (e) => handleRowMouseEnter(lead, e)}
                       onMouseLeave={readOnly ? undefined : handleRowMouseLeave}
-                      className={`group relative transition-colors duration-150 ${readOnly ? "bg-white" : `cursor-pointer ${checked ? "bg-green-soft/40 hover:bg-green-soft/60" : "bg-white hover:bg-mist/40"}`}`}
+                      className={`group relative transition-colors duration-150 ${
+                        readOnly
+                          ? "bg-white"
+                          : `cursor-pointer ${
+                              checked
+                                ? "bg-green-soft/35 hover:bg-green-soft/55"
+                                : "bg-white hover:bg-mist/40"
+                            }`
+                      }`}
                     >
                       {!readOnly && (
-                        <td className="w-12 py-3.5 pl-4 pr-2 text-center relative" onClick={(e) => e.stopPropagation()}>
+                        <td
+                          className="w-12 py-3.5 pl-4 pr-2 text-center relative"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {checked && (
-                            <div className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-green" />
+                            <div className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-green" />
                           )}
                           <div className="flex items-center justify-center">
                             <input
@@ -1089,7 +906,7 @@ export default function LeadManagementView({
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-mist border border-line/60 text-green-dark/70 shadow-2xs">
+                          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-canvas border border-line/60 text-green-dark/70 shadow-2xs">
                             <Building2 className="h-3 w-3" />
                           </div>
                           <span className="font-medium text-xs sm:text-sm text-ink truncate">
@@ -1098,18 +915,21 @@ export default function LeadManagementView({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-xs text-muted/90 font-mono bg-canvas/80 px-2.5 py-1 rounded-lg border border-line/50 group-hover:border-green/30 group-hover:bg-green-soft/30 group-hover:text-ink transition-all">
-                          <Mail className="h-3 w-3 text-muted/60 shrink-0 group-hover:text-green" />
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted/90 font-mono bg-canvas/80 px-2.5 py-1 rounded-lg border border-line/60 group-hover:border-green/30 group-hover:bg-green-soft/30 group-hover:text-ink transition-all">
+                          <Mail className="h-3 w-3 text-muted/60 shrink-0 group-hover:text-green transition-colors" />
                           <span>{lead.email}</span>
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td
+                        className="py-3.5 px-4 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {linkedinUrl ? (
                           <a
                             href={linkedinUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a66c2]/25 bg-[#0a66c2]/5 px-2.5 py-1 text-[11px] font-semibold text-[#0a66c2] hover:border-[#0a66c2]/50 hover:bg-[#0a66c2]/10 transition-colors shadow-2xs"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0a66c2]/25 bg-[#0a66c2]/5 px-2.5 py-1 text-[11px] font-semibold text-[#0a66c2] hover:border-[#0a66c2]/50 hover:bg-[#0a66c2]/15 transition-all shadow-2xs"
                             title={`View ${lead.name} on LinkedIn`}
                           >
                             <svg className="h-3.5 w-3.5 fill-[#0a66c2] shrink-0" viewBox="0 0 24 24">
@@ -1123,13 +943,13 @@ export default function LeadManagementView({
                         )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-xs text-muted font-medium bg-white border border-line/80 px-2.5 py-1 rounded-full shadow-2xs">
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted font-medium bg-canvas border border-line/80 px-2.5 py-1 rounded-full shadow-2xs">
                           <span className="h-1.5 w-1.5 rounded-full bg-green/70 shrink-0" />
                           <span>{lead.industry}</span>
                         </span>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 text-xs text-muted">
+                        <div className="inline-flex items-center gap-1.5 text-xs text-muted font-medium">
                           <MapPin className="h-3.5 w-3.5 text-gold shrink-0" />
                           <span>{lead.location}</span>
                         </div>
@@ -1144,18 +964,20 @@ export default function LeadManagementView({
           {/* Empty State */}
           {filteredLeads.length === 0 && (
             <div className="px-6 py-16 text-center text-sm text-muted">
-              {leads.length === 0
-                ? "No leads are loaded yet. Generate a campaign brief to populate this list."
-                : "No leads match the current filters and search criteria."}
+              <p className="font-medium">
+                {leads.length === 0
+                  ? "No leads are loaded yet. Generate a campaign brief to populate this list."
+                  : "No leads match the current filters."}
+              </p>
               {showFilters && leads.length > 0 && (
                 <div className="mt-4">
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="btn btn-secondary text-xs cursor-pointer"
+                    className="btn btn-secondary text-xs cursor-pointer inline-flex items-center gap-1.5"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset all filters
+                    <RotateCcw className="h-3.5 w-3.5 text-green" />
+                    <span>Reset all filters</span>
                   </button>
                 </div>
               )}
@@ -1163,9 +985,9 @@ export default function LeadManagementView({
           )}
 
           {/* Bottom Table Actions */}
-          <div className="flex flex-col gap-4 border-t border-line bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex flex-col gap-4 border-t border-line bg-canvas/80 p-4 sm:flex-row sm:items-center sm:justify-end sm:p-5 backdrop-blur-xs">
             {readOnly ? (
-              <>
+              <div className="flex w-full flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <p className="text-sm font-medium text-muted">
                   {leads.length} imported {leads.length === 1 ? "record" : "records"}
                 </p>
@@ -1180,61 +1002,50 @@ export default function LeadManagementView({
                     <ArrowRight className="h-4 w-4 text-gold" />
                   </button>
                 )}
-              </>
+              </div>
             ) : (
-              <>
-                <div>
-                  <div className="text-sm font-bold text-ink">
-                    <strong className="text-green font-extrabold">{selectedLeadIds.size}</strong> of{" "}
-                    {leads.length} leads selected
-                  </div>
-                  <p className="text-[11px] text-muted">
-                    Selected prospects will receive personalized outreach sequences in this campaign.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onAddToConnect) {
+                      onAddToConnect();
+                    } else {
+                      onSelectAll([...new Set([...selectedLeadIds, ...filteredIds])]);
+                    }
+                  }}
+                  className="btn btn-secondary text-xs cursor-pointer"
+                >
+                  Add to Connect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectAll(leads.map((lead) => lead.id))}
+                  className="btn btn-secondary text-xs cursor-pointer"
+                >
+                  Select All
+                </button>
+                {onClearAll && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onAddToConnect) {
-                        onAddToConnect();
-                      } else {
-                        onSelectAll([...new Set([...selectedLeadIds, ...filteredIds])]);
-                      }
-                    }}
+                    onClick={onClearAll}
                     className="btn btn-secondary text-xs cursor-pointer"
                   >
-                    Add to Connect
+                    Clear Selection
                   </button>
+                )}
+                {showContinue && (
                   <button
                     type="button"
-                    onClick={() => onSelectAll(leads.map((lead) => lead.id))}
-                    className="btn btn-secondary text-xs cursor-pointer"
+                    onClick={onContinue}
+                    disabled={selectedLeadIds.size === 0}
+                    className="btn btn-primary text-xs cursor-pointer flex items-center gap-2"
                   >
-                    Select All
+                    <span>{continueLabel}</span>
+                    <ArrowRight className="h-4 w-4 text-gold" />
                   </button>
-                  {onClearAll && (
-                    <button
-                      type="button"
-                      onClick={onClearAll}
-                      className="btn btn-secondary text-xs cursor-pointer"
-                    >
-                      Clear Selection
-                    </button>
-                  )}
-                  {showContinue && (
-                    <button
-                      type="button"
-                      onClick={onContinue}
-                      disabled={selectedLeadIds.size === 0}
-                      className="btn btn-primary text-xs cursor-pointer flex items-center gap-2"
-                    >
-                      <span>{continueLabel}</span>
-                      <ArrowRight className="h-4 w-4 text-gold" />
-                    </button>
-                  )}
-                </div>
-              </>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1245,7 +1056,7 @@ export default function LeadManagementView({
       {/* ========================================================= */}
       {activeDrawerLead && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-ink/30 backdrop-blur-2xs"
+          className="fixed inset-0 z-50 flex justify-end bg-ink/30 backdrop-blur-xs transition-opacity"
           onClick={() => setActiveDrawerLead(null)}
         >
           <aside
