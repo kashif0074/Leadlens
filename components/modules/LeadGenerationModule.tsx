@@ -269,8 +269,7 @@ export default function LeadGenerationModule({
             return (
               <div
                 key={lead.id}
-                onClick={() => toggle(lead.id)}
-                className={`flex items-center justify-between gap-3 rounded-2xl border p-3 sm:px-4 sm:py-3 transition-all cursor-pointer ${
+                className={`flex items-center justify-between gap-3 rounded-2xl border p-3 sm:px-4 sm:py-3 transition-all ${
                   isChecked
                     ? "border-green/40 bg-white shadow-xs"
                     : "border-line bg-white/70 hover:bg-white"
@@ -283,7 +282,6 @@ export default function LeadGenerationModule({
                     onChange={() => toggle(lead.id)}
                     aria-label={`Select ${lead.name}`}
                     className="h-4 w-4 shrink-0 rounded accent-green cursor-pointer"
-                    onClick={(e) => e.stopPropagation()}
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">

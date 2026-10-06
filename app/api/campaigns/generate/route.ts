@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/auth";
 import { db } from "@/lib/db";
-import { generateCampaignEmails } from "@/lib/grok";
+import { generateCampaignEmails, generatePersonalizedEmailsForLead } from "@/lib/grok";
 import { personalizeEmailBody, personalizeText } from "@/lib/campaigns";
 import type { Campaign, Lead } from "@/types";
 
@@ -114,15 +114,54 @@ export async function POST(request: NextRequest) {
     }
 
     // Build personalized emails for each lead individually
-    const personalizedEmails: Record<string, { step: number; delayDays: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
+    const personalizedEmails: Record<string, { step: number; delayDays: number; intervalDays?: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
+
+    // Attempt AI personalization per lead for up to 5 leads concurrently with timeout
+    const leadPersonalizationPromises = selectedLeads.slice(0, 5).map(async (lead) => {
+      try {
+        const leadEmails = await generatePersonalizedEmailsForLead(prompt, lead, body.instruction, abortController.signal);
+        if (Array.isArray(leadEmails) && leadEmails.length === 3) {
+          return {
+            leadId: lead.id,
+            emails: leadEmails.map((email, idx) => ({
+              step: email.step || idx + 1,
+              delayDays: email.delayDays ?? (idx === 0 ? 0 : idx === 1 ? 7 : 10),
+              intervalDays: email.intervalDays ?? (idx === 0 ? 0 : idx === 1 ? 7 : 3),
+              subject: email.subject.trim(),
+              body: email.body.trim(),
+              manuallyEdited: false,
+            })),
+          };
+        }
+      } catch (leadAiError) {
+        console.warn(`[API /api/campaigns/generate] Per-lead AI generation skipped for ${lead.id}:`, leadAiError);
+      }
+      return null;
+    });
+
+    const settledResults = await Promise.allSettled(leadPersonalizationPromises);
+    const perLeadGeneratedMap = new Map<string, typeof sequence>();
+    for (const res of settledResults) {
+      if (res.status === "fulfilled" && res.value) {
+        perLeadGeneratedMap.set(res.value.leadId, res.value.emails);
+      }
+    }
+
     for (const lead of selectedLeads) {
-      personalizedEmails[lead.id] = sequence.map((email) => ({
-        step: email.step,
-        delayDays: email.delayDays,
-        subject: personalizeText(email.subject, lead),
-        body: personalizeEmailBody(email.body, lead),
-        manuallyEdited: email.manuallyEdited ?? false,
-      }));
+      const specificAiEmails = perLeadGeneratedMap.get(lead.id);
+      if (specificAiEmails && specificAiEmails.length === 3) {
+        personalizedEmails[lead.id] = specificAiEmails;
+      } else {
+        // Individualized template personalization strictly using this lead's own fields
+        personalizedEmails[lead.id] = sequence.map((email) => ({
+          step: email.step,
+          delayDays: email.delayDays,
+          intervalDays: email.intervalDays,
+          subject: personalizeText(email.subject, lead),
+          body: personalizeEmailBody(email.body, lead),
+          manuallyEdited: email.manuallyEdited ?? false,
+        }));
+      }
     }
 
     const name = body.name?.trim() || prompt.replace(/\s+/g, " ").slice(0, 48);
@@ -229,12 +268,13 @@ export async function PATCH(request: NextRequest) {
     if (body.sequence && !resolvedPersonalized) {
       const storedLeads = (Array.isArray(existing.selectedLeads) ? existing.selectedLeads : []) as Lead[];
       if (storedLeads.length > 0) {
-        const recomputed: Record<string, { step: number; delayDays: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
+        const recomputed: Record<string, { step: number; delayDays: number; intervalDays?: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
         for (const lead of storedLeads) {
           if (lead && lead.id) {
             recomputed[lead.id] = body.sequence.map((email) => ({
               step: email.step,
               delayDays: email.delayDays,
+              intervalDays: email.intervalDays,
               subject: personalizeText(email.subject, lead),
               body: personalizeEmailBody(email.body, lead),
               manuallyEdited: email.manuallyEdited ?? false,

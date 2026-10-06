@@ -857,17 +857,14 @@ export default function LeadManagementView({
                   return (
                     <tr
                       key={lead.id}
-                      onClick={readOnly ? undefined : () => onToggleLead(lead.id)}
                       onMouseEnter={readOnly ? undefined : (e) => handleRowMouseEnter(lead, e)}
                       onMouseLeave={readOnly ? undefined : handleRowMouseLeave}
                       className={`group relative transition-colors duration-150 ${
                         readOnly
                           ? "bg-white"
-                          : `cursor-pointer ${
-                              checked
-                                ? "bg-green-soft/35 hover:bg-green-soft/55"
-                                : "bg-white hover:bg-mist/40"
-                            }`
+                          : checked
+                            ? "bg-green-soft/35 hover:bg-green-soft/55"
+                            : "bg-white hover:bg-mist/40"
                       }`}
                     >
                       {!readOnly && (

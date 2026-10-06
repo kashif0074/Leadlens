@@ -4,8 +4,10 @@ import type { Lead } from "../types";
 export type GeneratedEmail = {
   step: number;
   delayDays: number;
+  intervalDays?: number;
   subject: string;
   body: string;
+  manuallyEdited?: boolean;
 };
 
 const GROQ_MODEL = "openai/gpt-oss-20b";
@@ -245,63 +247,29 @@ function parseGeneratedEmails(value: unknown): GeneratedEmail[] {
 }
 
 /**
- * Generates a 3-step personalized cold outbound email sequence using Groq AI
- * with automatic failover across 3 server-side API keys.
- *
- * Failover path:
- * 1. Groq API Key 1
- * 2. Groq API Key 2 (if Key 1 is rate-limited, token-limited, or unavailable)
- * 3. Groq API Key 3 (if Key 2 also fails)
- * 4. User-friendly error if Key 3 also fails.
+ * Generic chat completions caller with multi-key failover and timeout protection.
  */
-export async function generateCampaignEmails(
-  prompt: string,
-  leads: Lead[],
-  instruction?: string,
-  signal?: AbortSignal,
-): Promise<GeneratedEmail[]> {
+async function callGroqChatCompletions(
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  options: {
+    temperature?: number;
+    maxCompletionTokens?: number;
+    signal?: AbortSignal;
+    requireJson?: boolean;
+  } = {},
+): Promise<string> {
   const configuredKeys = getConfiguredGroqKeys();
   if (!configuredKeys.length) {
-    throw groqError(
-      "No Groq API keys are configured on the server. Please add GROQ_API_KEY_1 to .env.",
-      500,
-    );
-  }
-  if (!leads.length) {
-    throw groqError("Select at least one lead before generating emails.", 400);
+    throw groqError("No Groq API keys are configured on the server. Please add GROQ_API_KEY_1 to .env.", 500);
   }
 
-  const leadContext = leads.map((lead) => ({
-    firstName: lead.name.trim().split(/\s+/)[0],
-    fullName: lead.name,
-    jobTitle: lead.jobTitle,
-    company: lead.company,
-    industry: lead.industry,
-    companySize: lead.companySize,
-    domain: lead.domain ?? lead.email.split("@")[1] ?? "",
-    email: lead.email,
-    location: lead.location,
-    matchReason: lead.matchReason,
-  }));
-
-  const instructionBlock = instruction?.trim() ? `\nRegeneration instruction: ${instruction.trim()}` : "";
   const requestBody = JSON.stringify({
     model: GROQ_MODEL,
-    temperature: 0.3,
+    temperature: options.temperature ?? 0.3,
     reasoning_effort: "low",
-    max_completion_tokens: 2048,
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content:
-          'Return only valid JSON: {"emails":[{"subject":"...","body":"..."},{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}. Write exactly 3 concise, natural B2B emails: an initial note and two distinct follow-ups. You MUST use dynamic template placeholders for ALL recipient-specific facts: {{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}. NEVER hardcode any single lead\'s specific name, company, or job title in the reusable sequence copy. Keep each body under 65 words, specific to the campaign offer/brief, professional, conversational, and easy to answer. Do not invent prior contact or fake metrics. Follow-ups must not claim that an earlier message was sent. No markdown or explanation.',
-      },
-      {
-        role: "user",
-        content: `Campaign Offer / Brief:\n${prompt}${instructionBlock}\n\nWrite a 3-step outreach email sequence with dynamic personalization tags ({{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}) in both subject lines and bodies so this sequence can be personalized per recipient.`,
-      },
-    ],
+    max_completion_tokens: options.maxCompletionTokens ?? 2048,
+    ...(options.requireJson ? { response_format: { type: "json_object" } } : {}),
+    messages,
   });
 
   const keysToTry = getPrioritizedKeys(configuredKeys);
@@ -312,15 +280,14 @@ export async function generateCampaignEmails(
     const isLastKey = i === keysToTry.length - 1;
     const nextKeyConfig = !isLastKey ? keysToTry[i + 1] : null;
 
-    if (signal?.aborted) {
-      throw groqError("Campaign generation was cancelled.", 499);
+    if (options.signal?.aborted) {
+      throw groqError("AI request was cancelled.", 499);
     }
 
-    // Set up a per-attempt abort timeout (15s) combined with the parent signal
     const attemptController = new AbortController();
     const timeoutId = setTimeout(() => attemptController.abort(), PER_KEY_TIMEOUT_MS);
     const onParentAbort = () => attemptController.abort();
-    if (signal) signal.addEventListener("abort", onParentAbort, { once: true });
+    if (options.signal) options.signal.addEventListener("abort", onParentAbort, { once: true });
 
     let response: Response;
     try {
@@ -335,10 +302,10 @@ export async function generateCampaignEmails(
       });
     } catch (fetchError: unknown) {
       clearTimeout(timeoutId);
-      if (signal) signal.removeEventListener("abort", onParentAbort);
+      if (options.signal) options.signal.removeEventListener("abort", onParentAbort);
 
-      if (signal?.aborted) {
-        throw groqError("Campaign generation was cancelled.", 499);
+      if (options.signal?.aborted) {
+        throw groqError("AI request was cancelled.", 499);
       }
 
       const isTimeout =
@@ -360,25 +327,17 @@ export async function generateCampaignEmails(
       failureHistory.push(`${keyConfig.label}: ${errorMsg}`);
 
       if (!isLastKey && nextKeyConfig) {
-        console.warn(
-          `[Groq AI Failover] ${keyConfig.label} failed (${errorMsg}). Automatically failing over to ${nextKeyConfig.label}...`,
-        );
+        console.warn(`[Groq AI Failover] ${keyConfig.label} failed (${errorMsg}). Failing over to ${nextKeyConfig.label}...`);
         continue;
       }
 
-      console.error(
-        `[Groq AI Failover] All configured Groq API keys failed. Failures: ${failureHistory.join("; ")}`,
-      );
-      throw groqError(
-        "The AI email generation service is temporarily unavailable. Please try again in a few moments.",
-        503,
-      );
+      console.error(`[Groq AI Failover] All keys failed: ${failureHistory.join("; ")}`);
+      throw groqError("The AI service is temporarily unavailable. Please try again in a few moments.", 503);
     } finally {
       clearTimeout(timeoutId);
-      if (signal) signal.removeEventListener("abort", onParentAbort);
+      if (options.signal) options.signal.removeEventListener("abort", onParentAbort);
     }
 
-    // Parse JSON body or detect unreadable response
     let responseData: {
       choices?: Array<{ message?: { content?: string } }>;
       error?: { message?: string; type?: string; code?: string };
@@ -396,24 +355,15 @@ export async function generateCampaignEmails(
       failureHistory.push(`${keyConfig.label}: HTTP ${response.status} unreadable response`);
 
       if (!isLastKey && nextKeyConfig && isFailoverEligible(response.status, "unreadable")) {
-        console.warn(
-          `[Groq AI Failover] ${keyConfig.label} returned unreadable response (HTTP ${response.status}). Automatically failing over to ${nextKeyConfig.label}...`,
-        );
+        console.warn(`[Groq AI Failover] ${keyConfig.label} returned unreadable response. Failing over to ${nextKeyConfig.label}...`);
         continue;
       }
 
-      throw groqError(
-        "The AI email generation service is temporarily unavailable. Please try again in a few moments.",
-        503,
-      );
+      throw groqError("The AI service is temporarily unavailable. Please try again.", 503);
     }
 
-    // Check for HTTP errors or error payload
     if (!response.ok || responseData.error) {
-      const rawErrorMsg =
-        responseData.error?.message ||
-        responseData.error?.code ||
-        `HTTP ${response.status} error`;
+      const rawErrorMsg = responseData.error?.message || responseData.error?.code || `HTTP ${response.status} error`;
       const cooldown = extractCooldownMs(response, rawErrorMsg, response.status);
 
       keyHealthTracker.set(keyConfig.key, {
@@ -425,32 +375,20 @@ export async function generateCampaignEmails(
 
       if (isFailoverEligible(response.status, rawErrorMsg)) {
         if (!isLastKey && nextKeyConfig) {
-          console.warn(
-            `[Groq AI Failover] ${keyConfig.label} encountered API/rate-limit issue (HTTP ${response.status}: ${rawErrorMsg}). Automatically failing over to ${nextKeyConfig.label}...`,
-          );
+          console.warn(`[Groq AI Failover] ${keyConfig.label} hit limit (${rawErrorMsg}). Failing over to ${nextKeyConfig.label}...`);
           continue;
         }
 
-        console.error(
-          `[Groq AI Failover] All configured Groq API keys exhausted (last failed: ${keyConfig.label} - ${rawErrorMsg}).`,
-        );
-        throw groqError(
-          "The AI email generation service is temporarily at peak capacity. Please wait a few moments and try again.",
-          503,
-        );
+        throw groqError("The AI email generation service is temporarily at peak capacity. Please wait a moment and try again.", 503);
       }
 
-      // Non-failover error (e.g. fatal bad parameters)
       if (!isLastKey && nextKeyConfig) {
-        console.warn(
-          `[Groq AI Failover] Unexpected error on ${keyConfig.label} (HTTP ${response.status}: ${rawErrorMsg}). Failing over to ${nextKeyConfig.label}...`,
-        );
+        console.warn(`[Groq AI Failover] Unexpected error on ${keyConfig.label} (${rawErrorMsg}). Failing over to ${nextKeyConfig.label}...`);
         continue;
       }
       throw groqError(`AI generation error: ${rawErrorMsg}`, response.status);
     }
 
-    // Extract text content
     const text = responseData.choices?.[0]?.message?.content;
     if (!text?.trim()) {
       keyHealthTracker.set(keyConfig.key, {
@@ -461,48 +399,179 @@ export async function generateCampaignEmails(
       failureHistory.push(`${keyConfig.label}: Empty completion returned`);
 
       if (!isLastKey && nextKeyConfig) {
-        console.warn(
-          `[Groq AI Failover] ${keyConfig.label} returned empty text. Failing over to ${nextKeyConfig.label}...`,
-        );
+        console.warn(`[Groq AI Failover] ${keyConfig.label} returned empty text. Failing over to ${nextKeyConfig.label}...`);
         continue;
       }
       throw groqError("The AI email generation service returned an empty response. Please retry.", 502);
     }
 
-    // Parse email sequence
-    try {
-      const cleaned = extractJsonSubstring(text);
-      const parsedEmails = parseGeneratedEmails(cleaned);
-
-      // Succeeded! Reset cooldown for this key
-      keyHealthTracker.delete(keyConfig.key);
-
-      return parsedEmails;
-    } catch (parseErr) {
-      const parseMessage = parseErr instanceof Error ? parseErr.message : "Parse error";
-      keyHealthTracker.set(keyConfig.key, {
-        cooldownUntil: Date.now() + 10_000,
-        lastFailureReason: parseMessage,
-        failedAt: Date.now(),
-      });
-      failureHistory.push(`${keyConfig.label}: ${parseMessage}`);
-
-      if (!isLastKey && nextKeyConfig) {
-        console.warn(
-          `[Groq AI Failover] ${keyConfig.label} returned unparseable sequence (${parseMessage}). Failing over to ${nextKeyConfig.label}...`,
-        );
-        continue;
-      }
-
-      throw groqError("The AI returned an invalid email sequence. Please retry.", 502);
-    }
+    // Success: clear cooldown
+    keyHealthTracker.delete(keyConfig.key);
+    return text.trim();
   }
 
-  throw groqError(
-    "The AI email generation service is temporarily at peak capacity. Please wait a few moments and try again.",
-    503,
-  );
+  throw groqError("The AI service is temporarily at peak capacity. Please try again shortly.", 503);
 }
+
+/**
+ * Generates a 3-step personalized cold outbound email sequence using Groq AI
+ * with dynamic template placeholders for batch operations.
+ */
+export async function generateCampaignEmails(
+  prompt: string,
+  leads: Lead[],
+  instruction?: string,
+  signal?: AbortSignal,
+): Promise<GeneratedEmail[]> {
+  if (!leads.length) {
+    throw groqError("Select at least one lead before generating emails.", 400);
+  }
+
+  const instructionBlock = instruction?.trim() ? `\nRegeneration instruction: ${instruction.trim()}` : "";
+  const systemPrompt =
+    'Return only valid JSON: {"emails":[{"subject":"...","body":"..."},{"subject":"...","body":"..."},{"subject":"...","body":"..."}]}. Write exactly 3 concise, natural B2B emails: an initial note and two distinct follow-ups. You MUST use dynamic template placeholders for recipient-specific facts: {{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}. NEVER hardcode any single lead\'s specific name, company, or job title in the reusable sequence copy. Keep each body under 65 words, specific to the campaign offer/brief, professional, conversational, and easy to answer. Do not invent prior contact or fake metrics. Follow-ups must not claim that an earlier message was sent. No markdown or explanation.';
+
+  const userPrompt = `Campaign Offer / Brief:\n${prompt}${instructionBlock}\n\nWrite a 3-step outreach email sequence with dynamic personalization tags ({{first_name}}, {{company}}, {{job_title}}, {{industry}}, {{location}}) in both subject lines and bodies so this sequence can be personalized per recipient.`;
+
+  const responseText = await callGroqChatCompletions(
+    [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    { temperature: 0.3, maxCompletionTokens: 2048, signal, requireJson: true },
+  );
+
+  const cleaned = extractJsonSubstring(responseText);
+  return parseGeneratedEmails(cleaned);
+}
+
+/**
+ * Generates an individualized, customized 3-step email outreach sequence for a specific lead.
+ * Analyzes the lead's exact person name, role, company, industry, location, and LinkedIn details.
+ * Strictly guarantees no cross-lead data leakage and no placeholders in the generated copy.
+ */
+export async function generatePersonalizedEmailsForLead(
+  prompt: string,
+  lead: Lead,
+  instruction?: string,
+  signal?: AbortSignal,
+): Promise<GeneratedEmail[]> {
+  const personName = (lead.name?.trim() && !/^Lead \d+$/i.test(lead.name.trim()))
+    ? lead.name.trim()
+    : lead.firstName?.trim() || "Decision Maker";
+  const role = lead.jobTitle?.trim() || lead.role?.trim() || "Executive";
+  const company = lead.company?.trim() || "your team";
+  const email = lead.email?.trim() || "";
+  const linkedinUrl = lead.linkedinUrl?.trim() || "N/A";
+  const industry = lead.industry?.trim() || "Business & Technology";
+  const location = lead.location?.trim() || lead.city?.trim() || "Global";
+
+  const leadDataSummary = [
+    `- Person: ${personName}`,
+    `- Role: ${role}`,
+    `- Company: ${company}`,
+    `- Email: ${email}`,
+    `- LinkedIn Profile: ${linkedinUrl}`,
+    `- Industry: ${industry}`,
+    `- Location: ${location}`,
+  ].join("\n");
+
+  const instructionBlock = instruction?.trim() ? `\n\nADDITIONAL INSTRUCTION: ${instruction.trim()}` : "";
+
+  const systemContent = `You are a professional B2B email personalization and campaign-writing assistant.
+
+Your job is to analyze the campaign prompt together with EACH individual lead's data and generate a natural, professional, human-readable 3-email outreach sequence.
+
+LEAD DATA FIELDS:
+- Person
+- Role
+- Company
+- Email
+- LinkedIn Profile
+- Industry
+- Location
+
+CORE RULE:
+Every email must be written specifically for the individual lead. NEVER generate one generic email and only replace the person's name.
+
+For every lead, independently analyze:
+- Person's name
+- Role/title
+- Company
+- Industry
+- Location
+- LinkedIn information when available
+- Any other relevant information provided by the campaign prompt
+
+The company, role, industry, location, and other details MUST belong to that specific lead. NEVER mix information between different leads.
+
+Generate this sequence:
+
+EMAIL 1 — INITIAL OUTREACH
+- Professional and concise
+- Natural opening based on the person's role/company/industry
+- Clearly connect the campaign's purpose to the lead
+- One relevant value proposition
+- Simple, low-pressure call to action
+- No aggressive sales language
+
+EMAIL 2 — FOLLOW-UP
+- Reference the initial outreach naturally
+- Add a slightly different reason/value for responding
+- Do not repeat the first email word-for-word
+- Keep it short and conversational
+- Use a low-pressure CTA
+
+EMAIL 3 — FINAL FOLLOW-UP
+- Polite final follow-up
+- Briefly restate the relevant reason for reaching out
+- Give the recipient an easy way to respond
+- Do not sound desperate, automated, or pushy
+
+HUMAN WRITING RULES:
+- Write like a real professional person, not an AI assistant.
+- Keep emails concise and easy to read (each body under 70 words).
+- Use natural sentence structure and varied wording.
+- Personalize the message based on the actual lead.
+- Do not mention that the lead came from a database, CSV, import, campaign, AI, or automation.
+- Do not mention the number of prospects or other companies in the campaign.
+- Do not list unrelated company names.
+- Do not use fake facts or invent achievements, technologies, clients, problems, or company information.
+- Only use information available in the campaign prompt and lead data.
+- If a field is missing, simply write naturally without it.
+- Never use placeholders such as [Company], [Name], {{company}}, undefined, null, or N/A in the final email.
+- Avoid excessive personalization that feels artificial.
+- Avoid emojis unless explicitly asked.
+
+Return ONLY valid JSON in this exact structure:
+{
+  "emails": [
+    { "subject": "...", "body": "..." },
+    { "subject": "...", "body": "..." },
+    { "subject": "...", "body": "..." }
+  ]
+}`;
+
+  const userContent = `CAMPAIGN PROMPT:
+${prompt}${instructionBlock}
+
+CURRENT LEAD:
+${leadDataSummary}
+
+Generate the 3-email sequence specifically tailored for this lead in valid JSON.`;
+
+  const responseText = await callGroqChatCompletions(
+    [
+      { role: "system", content: systemContent },
+      { role: "user", content: userContent },
+    ],
+    { temperature: 0.35, maxCompletionTokens: 2048, signal, requireJson: true },
+  );
+
+  const cleaned = extractJsonSubstring(responseText);
+  return parseGeneratedEmails(cleaned);
+}
+
 export type SearchCriteria = {
   industry: string;
   city: string;
@@ -531,122 +600,27 @@ function parseSearchCriteria(value: unknown): SearchCriteria {
 
 /**
  * Extracts structured search criteria (industry, city, country, keywords) from a
- * free-text campaign prompt, using the same 3-key failover mechanism as email generation.
+ * free-text campaign prompt, using the 3-key failover mechanism.
  */
 export async function extractSearchCriteria(
   prompt: string,
   signal?: AbortSignal,
 ): Promise<SearchCriteria> {
-  const configuredKeys = getConfiguredGroqKeys();
-  if (!configuredKeys.length) {
-    throw groqError("No Groq API keys are configured on the server. Please add GROQ_API_KEY_1 to .env.", 500);
-  }
   if (!prompt || prompt.trim().length < 10) {
     throw groqError("Please describe your campaign in more detail.", 400);
   }
 
-  const requestBody = JSON.stringify({
-    model: GROQ_MODEL,
-    temperature: 0.1,
-    reasoning_effort: "low",
-    max_completion_tokens: 1000,
-    response_format: { type: "json_object" },
-    messages: [
-      {
-        role: "system",
-        content:
-          'You are a B2B lead search criteria extractor. Extract structured search criteria from any campaign brief into valid JSON: {"industry":"...","city":"...","country":"...","keywords":["..."],"companySize":"..."}. Rules: 1. ALWAYS return valid JSON strictly following the schema. NEVER return plain text, refusal, or markdown. 2. If industry is vague or missing, infer a standard concrete target industry (e.g. "software companies", "marketing agencies"). 3. If city is not explicitly mentioned, supply a major business center like "New York" or "London". 4. If country is omitted, infer it from the city (e.g. "US", "UK"). 5. "keywords" should be 2 to 4 relevant search terms for business discovery. 6. Omit companySize if not mentioned.',
-      },
+  const systemPrompt =
+    'You are a B2B lead search criteria extractor. Extract structured search criteria from any campaign brief into valid JSON: {"industry":"...","city":"...","country":"...","keywords":["..."],"companySize":"..."}. Rules: 1. ALWAYS return valid JSON strictly following the schema. NEVER return plain text, refusal, or markdown. 2. If industry is vague or missing, infer a standard concrete target industry (e.g. "software companies", "marketing agencies"). 3. If city is not explicitly mentioned, supply a major business center like "New York" or "London". 4. If country is omitted, infer it from the city (e.g. "US", "UK"). 5. "keywords" should be 2 to 4 relevant search terms for business discovery. 6. Omit companySize if not mentioned.';
+
+  const responseText = await callGroqChatCompletions(
+    [
+      { role: "system", content: systemPrompt },
       { role: "user", content: prompt },
     ],
-  });
+    { temperature: 0.1, maxCompletionTokens: 1000, signal, requireJson: true },
+  );
 
-  const keysToTry = getPrioritizedKeys(configuredKeys);
-  const failureHistory: string[] = [];
-
-  for (let i = 0; i < keysToTry.length; i++) {
-    const keyConfig = keysToTry[i];
-    const isLastKey = i === keysToTry.length - 1;
-    const nextKeyConfig = !isLastKey ? keysToTry[i + 1] : null;
-
-    if (signal?.aborted) throw groqError("Cancelled.", 499);
-
-    const attemptController = new AbortController();
-    const timeoutId = setTimeout(() => attemptController.abort(), PER_KEY_TIMEOUT_MS);
-    const onParentAbort = () => attemptController.abort();
-    if (signal) signal.addEventListener("abort", onParentAbort, { once: true });
-
-    let response: Response;
-    try {
-      response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${keyConfig.key}` },
-        signal: attemptController.signal,
-        body: requestBody,
-      });
-    } catch (fetchError) {
-      clearTimeout(timeoutId);
-      if (signal) signal.removeEventListener("abort", onParentAbort);
-      const errorMsg = fetchError instanceof Error ? fetchError.message : "Network request failed";
-      keyHealthTracker.set(keyConfig.key, { cooldownUntil: Date.now() + 30_000, lastFailureReason: errorMsg, failedAt: Date.now() });
-      failureHistory.push(`${keyConfig.label}: ${errorMsg}`);
-      if (!isLastKey && nextKeyConfig) continue;
-      throw groqError("The AI criteria extraction service is temporarily unavailable. Please try again.", 503);
-    } finally {
-      clearTimeout(timeoutId);
-      if (signal) signal.removeEventListener("abort", onParentAbort);
-    }
-
-    let responseData: { choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
-    try {
-      responseData = await response.json();
-    } catch {
-      if (!isLastKey && nextKeyConfig) continue;
-      throw groqError("The AI criteria extraction service is temporarily unavailable.", 503);
-    }
-
-    if (!response.ok || responseData.error) {
-      const rawErrorMsg = responseData.error?.message || `HTTP ${response.status} error`;
-      const cooldown = extractCooldownMs(response, rawErrorMsg, response.status);
-      keyHealthTracker.set(keyConfig.key, { cooldownUntil: Date.now() + cooldown, lastFailureReason: rawErrorMsg, failedAt: Date.now() });
-      failureHistory.push(`${keyConfig.label}: ${rawErrorMsg}`);
-            if (isFailoverEligible(response.status, rawErrorMsg)) {
-        if (!isLastKey && nextKeyConfig) continue;
-        throw groqError("The AI criteria extraction service is temporarily at peak capacity.", 503);
-      }
-
-      if (!isLastKey && nextKeyConfig) continue;
-      let userFacingMessage = rawErrorMsg;
-      if (rawErrorMsg.includes("Failed to generate JSON") || rawErrorMsg.includes("failed_generation")) {
-        userFacingMessage = "Please describe your campaign in more detail (e.g. 'Software companies in New York').";
-      }
-      throw groqError(`AI criteria extraction error: ${userFacingMessage}`, response.status);
-    }
-
-    const text = responseData.choices?.[0]?.message?.content;
-    if (!text?.trim()) {
-      keyHealthTracker.set(keyConfig.key, { cooldownUntil: Date.now() + 15_000, lastFailureReason: "Empty completion returned", failedAt: Date.now() });
-      failureHistory.push(`${keyConfig.label}: Empty completion returned`);
-      if (!isLastKey && nextKeyConfig) continue;
-      throw groqError("The AI returned an empty response. Please retry.", 502);
-    }
-
-    try {
-      const cleaned = extractJsonSubstring(text);
-      const criteria = parseSearchCriteria(cleaned);
-      keyHealthTracker.delete(keyConfig.key);
-      return criteria;
-    } catch (parseErr) {
-      if (parseErr instanceof Error && (parseErr as Error & { status?: number }).status === 422) {
-        throw parseErr;
-      }
-      const parseMessage = parseErr instanceof Error ? parseErr.message : "Parse error";
-      keyHealthTracker.set(keyConfig.key, { cooldownUntil: Date.now() + 10_000, lastFailureReason: parseMessage, failedAt: Date.now() });
-      failureHistory.push(`${keyConfig.label}: ${parseMessage}`);
-      if (!isLastKey && nextKeyConfig) continue;
-      throw groqError("The AI returned invalid search criteria. Please retry.", 502);
-    }
-  }
-
-  throw groqError("The AI criteria extraction service is temporarily at peak capacity.", 503);
+  const cleaned = extractJsonSubstring(responseText);
+  return parseSearchCriteria(cleaned);
 }

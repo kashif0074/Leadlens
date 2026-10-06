@@ -546,15 +546,13 @@ export async function POST(request: NextRequest) {
         );
 
       const subjectTemplate =
-        (personalizedStep1?.manuallyEdited ? personalizedStep1.subject : null) ||
-        step1Base?.subject ||
         personalizedStep1?.subject ||
+        step1Base?.subject ||
         "Quick question regarding {{company}}";
 
       const bodyTemplate =
-        (personalizedStep1?.manuallyEdited ? personalizedStep1.body : null) ||
-        step1Base?.body ||
         personalizedStep1?.body ||
+        step1Base?.body ||
         `Hi {{first_name}},\n\nI'm reaching out about our partnership opportunity given your role as {{job_title}} at {{company}} in {{industry}}. Would a brief conversation be useful?\n\nRegards,`;
 
       const subject = personalizeText(
