@@ -116,8 +116,8 @@ export async function POST(request: NextRequest) {
     // Build personalized emails for each lead individually
     const personalizedEmails: Record<string, { step: number; delayDays: number; intervalDays?: number; subject: string; body: string; manuallyEdited?: boolean }[]> = {};
 
-    // Attempt AI personalization per lead for up to 5 leads concurrently with timeout
-    const leadPersonalizationPromises = selectedLeads.slice(0, 5).map(async (lead) => {
+    // Attempt AI personalization per lead for all leads concurrently with timeout
+    const leadPersonalizationPromises = selectedLeads.map(async (lead) => {
       try {
         const leadEmails = await generatePersonalizedEmailsForLead(prompt, lead, body.instruction, abortController.signal);
         if (Array.isArray(leadEmails) && leadEmails.length === 3) {

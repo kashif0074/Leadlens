@@ -460,7 +460,7 @@ export async function generatePersonalizedEmailsForLead(
     ? lead.name.trim()
     : lead.firstName?.trim() || "Decision Maker";
   const role = lead.jobTitle?.trim() || lead.role?.trim() || "Executive";
-  const company = lead.company?.trim() || "your team";
+  const company = lead.company?.trim() || "your company";
   const email = lead.email?.trim() || "";
   const linkedinUrl = lead.linkedinUrl?.trim() || "N/A";
   const industry = lead.industry?.trim() || "Business & Technology";
@@ -482,7 +482,7 @@ export async function generatePersonalizedEmailsForLead(
 
 Your job is to analyze the campaign prompt together with EACH individual lead's data and generate a natural, professional, human-readable 3-email outreach sequence.
 
-LEAD DATA FIELDS:
+CSV DATA FIELDS ANALYZED FOR THIS LEAD:
 - Person
 - Role
 - Company
@@ -491,57 +491,31 @@ LEAD DATA FIELDS:
 - Industry
 - Location
 
-CORE RULE:
-Every email must be written specifically for the individual lead. NEVER generate one generic email and only replace the person's name.
+CORE RULES:
+- Every email must be written specifically for the individual lead based on its own CSV row data. NEVER generate one generic email and only replace the person's name.
+- Analyze: Person's name, Role/title, Company, Industry, Location, LinkedIn information when available, and the campaign prompt.
+- The company, role, industry, location, and other details MUST belong to that specific lead. NEVER mix information between different CSV rows.
+- If information is missing, simply omit it naturally without placeholder text.
+- Never invent facts, clients, awards, or company metrics.
+- Keep emails professional, concise (each body under 70 words), natural, and human-readable.
+- Make the sequence suitable for any industry or type of campaign.
+- Do NOT mention CSV, import, AI, automation, database, or lead-generation systems inside emails.
+- Avoid spammy language, fake urgency, excessive punctuation, exaggerated claims, and unnecessary links.
+- Use natural, varied wording so emails do not look mass-generated.
 
-For every lead, independently analyze:
-- Person's name
-- Role/title
-- Company
-- Industry
-- Location
-- LinkedIn information when available
-- Any other relevant information provided by the campaign prompt
-
-The company, role, industry, location, and other details MUST belong to that specific lead. NEVER mix information between different leads.
-
-Generate this sequence:
-
-EMAIL 1 — INITIAL OUTREACH
-- Professional and concise
-- Natural opening based on the person's role/company/industry
-- Clearly connect the campaign's purpose to the lead
-- One relevant value proposition
-- Simple, low-pressure call to action
-- No aggressive sales language
-
-EMAIL 2 — FOLLOW-UP
-- Reference the initial outreach naturally
-- Add a slightly different reason/value for responding
-- Do not repeat the first email word-for-word
-- Keep it short and conversational
-- Use a low-pressure CTA
-
-EMAIL 3 — FINAL FOLLOW-UP
-- Polite final follow-up
-- Briefly restate the relevant reason for reaching out
-- Give the recipient an easy way to respond
-- Do not sound desperate, automated, or pushy
-
-HUMAN WRITING RULES:
-- Write like a real professional person, not an AI assistant.
-- Keep emails concise and easy to read (each body under 70 words).
-- Use natural sentence structure and varied wording.
-- Personalize the message based on the actual lead.
-- Do not mention that the lead came from a database, CSV, import, campaign, AI, or automation.
-- Do not mention the number of prospects or other companies in the campaign.
-- Do not list unrelated company names.
-- Do not use fake facts or invent achievements, technologies, clients, problems, or company information.
-- Only use information available in the campaign prompt and lead data.
-- If a field is missing, simply write naturally without it.
-- Never use placeholders such as [Company], [Name], {{company}}, undefined, null, or N/A in the final email.
-- Avoid excessive personalization that feels artificial.
-- Avoid emojis unless explicitly asked.
+SEQUENCE STRUCTURE:
+1. EMAIL 1 — INITIAL OUTREACH:
+   - Professional, concise, and natural opening based on the person's role/company/industry.
+   - Connect the campaign's purpose to the lead with one relevant value proposition.
+   - Simple, low-pressure call to action (no aggressive sales language).
+2. EMAIL 2 — FOLLOW-UP 1:
+   - Reference the initial outreach naturally.
+   - Add a slightly different conversational reason/value for responding.
+   - Low-pressure CTA.
+3. EMAIL 3 — FOLLOW-UP 2:
+   - Polite final follow-up.
+   - Briefly restate the relevant reason for reaching out.
+   - Easy, respectful way to close the loop or respond.
 
 Return ONLY valid JSON in this exact structure:
 {
@@ -555,10 +529,10 @@ Return ONLY valid JSON in this exact structure:
   const userContent = `CAMPAIGN PROMPT:
 ${prompt}${instructionBlock}
 
-CURRENT LEAD:
+CURRENT CSV LEAD DATA:
 ${leadDataSummary}
 
-Generate the 3-email sequence specifically tailored for this lead in valid JSON.`;
+Generate the 3-email sequence (Initial Email, Follow-up 1, Follow-up 2) tailored specifically for this lead in valid JSON.`;
 
   const responseText = await callGroqChatCompletions(
     [

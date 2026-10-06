@@ -372,7 +372,6 @@ export default function DashboardAppClient() {
           prompt,
           selectedLeadIds,
           selectedLeads: importedLeads,
-          currentSequence: defaultSequence,
         }),
       });
 
