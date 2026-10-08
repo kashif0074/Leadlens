@@ -523,6 +523,7 @@ export default function DashboardAppClient() {
               onNavigate={(mod) => setCurrentModule(mod === "campaigns" ? "campaign" : mod)}
               onOpenNewCampaign={() => setIsPromptOverlayOpen(true)}
               onSelectCampaign={handleSelectCampaign}
+              onImportCsvLeads={handleImportCsvLeads}
             />
           )}
 

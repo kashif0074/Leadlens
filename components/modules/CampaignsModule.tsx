@@ -49,7 +49,7 @@ interface CampaignsModuleProps {
   activeCampaignOnly?: boolean;
 }
 
-const steps = ["Leads", "Connect inbox", "Send emails", "Sending", "Warmup", "Review", "Launch"];
+const steps = ["Leads", "Connect inbox", "Send emails", "Sending", "Review", "Launch"];
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type CampaignEmail = Campaign["sequence"][number];
@@ -374,7 +374,6 @@ export default function CampaignsModule({
   const [provider, setProvider] = useState(campaign?.provider ?? "");
   const [email, setEmail] = useState(campaign?.connectedEmail ?? "");
   const [sendingSaved, setSendingSaved] = useState(() => campaign?.status === "Live");
-  const [warmupAcknowledged, setWarmupAcknowledged] = useState(() => campaign?.status === "Live");
   const [toast, setToast] = useState("");
   const [launchError, setLaunchError] = useState("");
   const [launchResult, setLaunchResult] = useState<{ sentCount: number; failedCount: number; pendingCount: number; total: number } | null>(null);
@@ -426,7 +425,6 @@ export default function CampaignsModule({
       }
       if (campaign?.status === "Live") {
         setSendingSaved(true);
-        setWarmupAcknowledged(true);
       }
     }, 0);
     return () => window.clearTimeout(syncCampaignTimer);
@@ -437,7 +435,7 @@ export default function CampaignsModule({
     window.setTimeout(() => setToast(""), 2800);
   };
 
-  const canReview = selectedIds.size > 0 && Boolean(email) && sendingSaved && warmupAcknowledged;
+  const canReview = selectedIds.size > 0 && Boolean(email) && sendingSaved;
   const activeCampaignName = campaign?.displayName ?? campaign?.name ?? "New campaign";
   const brief = launchContext?.prompt ?? campaign?.brief ?? "";
   const launched = campaign ? isCampaignActive(campaign) : false;
@@ -483,8 +481,8 @@ export default function CampaignsModule({
       notify("Save a sending inbox before continuing.");
       return;
     }
-    if (next >= 5 && (!sendingSaved || !warmupAcknowledged)) {
-      notify("Save sending preferences and confirm warmup before reviewing.");
+    if (next >= 4 && !sendingSaved) {
+      notify("Save sending preferences before reviewing.");
       return;
     }
     setLaunchError("");
@@ -493,7 +491,7 @@ export default function CampaignsModule({
 
   const handleLaunch = async () => {
     if (!canReview) {
-      setLaunchError("Complete lead selection, inbox, sending preferences, and warmup before launching.");
+      setLaunchError("Complete lead selection, inbox, and sending preferences before launching.");
       return;
     }
     try {
@@ -819,7 +817,7 @@ export default function CampaignsModule({
 
               <div className="rounded-2xl border border-line bg-canvas/70 p-4">
                 <span className="text-xs text-muted font-semibold flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-green" /> Warmup & Limits
+                  <ShieldCheck className="h-3.5 w-3.5 text-green" /> Safeguards & Limits
                 </span>
                 <div className="text-base font-bold text-green mt-1">
                   Protected
@@ -1137,7 +1135,7 @@ export default function CampaignsModule({
       )}
 
       {step === 3 && (
-        <SetupCard className="!max-w-none" eyebrow="Setup step 3 of 6" title="Configure sending safeguards." description="Confirm sending email and daily volume pacing before launching.">
+        <SetupCard className="!max-w-none" eyebrow="Setup step 4 of 5" title="Configure sending safeguards." description="Confirm sending email and daily volume pacing before launching.">
           <div className="mt-6 space-y-4">
             <label className="block text-sm font-semibold">
               Sending email
@@ -1161,40 +1159,12 @@ export default function CampaignsModule({
               {sendingSaved ? "Settings Saved" : "Save Sending Settings"}
             </button>
           </div>
-          <CardActions onBack={() => goTo(2)} onNext={() => goTo(4)} nextLabel="Next: Warmup" disabled={!sendingSaved} />
+          <CardActions onBack={() => goTo(2)} onNext={() => goTo(4)} nextLabel="Next: Review campaign" disabled={!sendingSaved} />
         </SetupCard>
       )}
 
       {step === 4 && (
-        <SetupCard className="!max-w-none" eyebrow="Setup step 4 of 6" title="Review domain authentication." description="DNS authentication must be configured with your email provider before sending from a custom domain.">
-          <div className="mt-6 space-y-4">
-              <div className="rounded-2xl border border-line bg-canvas p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-ink">
-                <ShieldCheck className="h-5 w-5 text-green" />
-                <span>SPF, DKIM, and DMARC</span>
-              </div>
-              <p className="text-xs text-muted leading-relaxed">
-                Configure SPF and DKIM as directed by Google Workspace, then publish a DMARC policy for your domain. LeadLens cannot create or verify DNS records and does not run an inbox warmup service.
-              </p>
-              <label className="flex items-center gap-2 pt-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={warmupAcknowledged}
-                  onChange={(e) => setWarmupAcknowledged(e.target.checked)}
-                  className="h-4 w-4 rounded accent-green cursor-pointer"
-                />
-                <span className="text-xs font-semibold text-ink">
-                  I have checked my sending-domain authentication and recipient eligibility.
-                </span>
-              </label>
-            </div>
-          </div>
-          <CardActions onBack={() => goTo(3)} onNext={() => goTo(5)} nextLabel="Next: Review campaign" disabled={!warmupAcknowledged} />
-        </SetupCard>
-      )}
-
-      {step === 5 && (
-        <SetupCard className="!max-w-none" eyebrow="Setup step 5 of 6" title="Review before launch." description="Verify all audience, email sequence, and sending parameters.">
+        <SetupCard className="!max-w-none" eyebrow="Setup step 5 of 5" title="Review before launch." description="Verify all audience, email sequence, and sending parameters.">
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-line bg-canvas p-4 space-y-1">
               <span className="text-[10px] font-bold text-muted uppercase">Audience</span>
@@ -1210,14 +1180,14 @@ export default function CampaignsModule({
             </div>
             <div className="rounded-2xl border border-line bg-canvas p-4 space-y-1">
               <span className="text-[10px] font-bold text-muted uppercase">Safeguards</span>
-              <p className="font-bold text-sm text-green">Warmup & Limits Verified</p>
+              <p className="font-bold text-sm text-green">Limits & Pacing Verified</p>
             </div>
           </div>
-          <CardActions onBack={() => goTo(4)} onNext={() => goTo(6)} nextLabel="Next: Launch" />
+          <CardActions onBack={() => goTo(3)} onNext={() => goTo(5)} nextLabel="Next: Launch" />
         </SetupCard>
       )}
 
-      {step === 6 && (
+      {step === 5 && (
         <SetupCard className="!max-w-none" eyebrow="Final step" title="Ready to launch your campaign." description="Your verified contacts and sequences are ready to run.">
           <div className="mt-6 space-y-4">
             {launchError && (
@@ -1248,7 +1218,7 @@ export default function CampaignsModule({
               <span>{isLaunching ? "Sending emails..." : "Launch Campaign"}</span>
             </button>
           </div>
-          <CardActions onBack={() => goTo(5)} onNext={() => {}} nextLabel="Launched" disabled />
+          <CardActions onBack={() => goTo(4)} onNext={() => {}} nextLabel="Launched" disabled />
         </SetupCard>
       )}
 
@@ -1290,7 +1260,7 @@ export default function CampaignsModule({
 // ============================================================
 // MODAL: NEW CAMPAIGN (CAMPAIGN WITH AI vs IMPORT CSV)
 // ============================================================
-function NewCampaignChoiceModal({
+export function NewCampaignChoiceModal({
   onClose,
   onSelectAi,
   onSelectCsv,
@@ -1381,7 +1351,7 @@ function NewCampaignChoiceModal({
 // ============================================================
 // MODAL: CSV IMPORT DROPZONE & PREVIEW
 // ============================================================
-function CsvImportModal({
+export function CsvImportModal({
   onClose,
   onUploadFile,
   onApply,

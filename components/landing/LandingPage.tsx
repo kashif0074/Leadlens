@@ -219,7 +219,7 @@ export default function LandingPage({ onStartCampaign, onEnterApp }: LandingPage
                 <div className="p-4 rounded-2xl bg-[#FDF6E9]">
                   <span className="text-xs text-[#5A6672] font-medium">Inbox health</span>
                   <div className="text-base sm:text-lg font-extrabold text-[#1B2632] mt-0.5">
-                    Warmup ready
+                    Active & verified
                   </div>
                   <div className="w-full h-1.5 bg-[#F6E6C9] rounded-full mt-2.5 overflow-hidden">
                     <div className="w-3/4 h-full bg-[#BC9747] rounded-full"></div>
@@ -353,10 +353,10 @@ export default function LandingPage({ onStartCampaign, onEnterApp }: LandingPage
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <h3 className="font-bold text-base text-[#1B2632]">
-                Automated Warmup & Reputation
+                Deliverability & Safeguards
               </h3>
               <p className="text-xs text-[#5A6672] mt-2 leading-relaxed">
-                Campaign sends use conservative volume caps and one-click opt-outs. Configure SPF, DKIM, and DMARC with your sending-domain provider; inbox placement cannot be guaranteed.
+                Campaign sends use conservative volume caps and one-click opt-outs with built-in daily pacing and inbox safeguards.
               </p>
             </div>
 

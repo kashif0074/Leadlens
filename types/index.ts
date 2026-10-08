@@ -79,7 +79,7 @@ export type AppModule =
   | "analytics"
   | "settings";
 
-export type SetupStep = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type SetupStep = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type CampaignDraft = {
   brief: string;

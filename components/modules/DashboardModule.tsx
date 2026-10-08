@@ -1,7 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { ArrowRight, CalendarCheck, Mail, Rocket, ShieldCheck, Users } from "lucide-react";
 import type { AppModule, Campaign, Lead } from "../../types";
+import {
+  NewCampaignChoiceModal,
+  CsvImportModal,
+  validateAndParseCsv,
+  REQUIRED_CSV_FORMAT_MESSAGE,
+} from "./CampaignsModule";
 
 interface DashboardModuleProps {
   campaigns: Campaign[];
@@ -11,6 +18,7 @@ interface DashboardModuleProps {
   onNavigate: (module: AppModule) => void;
   onOpenNewCampaign: () => void;
   onSelectCampaign?: (campaignId: string) => void;
+  onImportCsvLeads?: (leads: Lead[]) => void;
 }
 
 export default function DashboardModule({
@@ -21,7 +29,59 @@ export default function DashboardModule({
   onNavigate,
   onOpenNewCampaign,
   onSelectCampaign,
+  onImportCsvLeads,
 }: DashboardModuleProps) {
+  const [showNewCampaignModal, setShowNewCampaignModal] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [csvError, setCsvError] = useState("");
+  const [csvParsedPreview, setCsvParsedPreview] = useState<Lead[]>([]);
+  const [toast, setToast] = useState("");
+
+  const notify = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2800);
+  };
+
+  const handleCsvFileUpload = (file: File) => {
+    setCsvError("");
+    setCsvParsedPreview([]);
+
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith(".csv")) {
+      setCsvError(REQUIRED_CSV_FORMAT_MESSAGE);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const content = (e.target?.result as string) || "";
+      const result = validateAndParseCsv(file, content);
+      if (!result.valid || !result.leads.length) {
+        setCsvError(result.errorMessage || REQUIRED_CSV_FORMAT_MESSAGE);
+        setCsvParsedPreview([]);
+      } else {
+        setCsvError("");
+        setCsvParsedPreview(result.leads);
+      }
+    };
+    reader.onerror = () => {
+      setCsvError(REQUIRED_CSV_FORMAT_MESSAGE);
+      setCsvParsedPreview([]);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleApplyCsvImport = () => {
+    if (!csvParsedPreview.length) {
+      notify("No valid leads to import.");
+      return;
+    }
+    const imported = [...csvParsedPreview];
+    setShowCsvModal(false);
+    onImportCsvLeads?.(imported);
+    notify(`Successfully imported ${imported.length} prospects.`);
+  };
+
   const activeCampaign = campaigns.find((campaign) => campaign.id === activeCampaignId) ?? campaigns[0];
   const liveCampaigns = campaigns.filter((campaign) => campaign.status === "Live" || campaign.status === "Partially sent");
   const activeCampaignIsLive = activeCampaign?.status === "Live" || activeCampaign?.status === "Partially sent";
@@ -38,7 +98,11 @@ export default function DashboardModule({
             Monitor audience selection, sending readiness, and live campaigns from this workspace.
           </p>
         </div>
-        <button type="button" className="btn btn-primary self-start sm:self-auto" onClick={onOpenNewCampaign}>
+        <button
+          type="button"
+          className="btn btn-primary self-start sm:self-auto cursor-pointer"
+          onClick={() => setShowNewCampaignModal(true)}
+        >
           <Rocket className="h-4 w-4" /> New campaign
         </button>
       </header>
@@ -127,7 +191,7 @@ export default function DashboardModule({
                 </div>
               </>
             ) : (
-              <EmptyDashboardState onStart={onOpenNewCampaign} />
+              <EmptyDashboardState onStart={() => setShowNewCampaignModal(true)} />
             )}
           </div>
         </div>
@@ -224,6 +288,42 @@ export default function DashboardModule({
           <p className="mt-5 rounded-2xl bg-canvas p-5 text-sm text-muted">No campaigns yet. Start from a campaign brief to populate this list.</p>
         )}
       </section>
+
+      {/* Choice Modal (Campaign with AI vs Import CSV) */}
+      {showNewCampaignModal && (
+        <NewCampaignChoiceModal
+          onClose={() => setShowNewCampaignModal(false)}
+          onSelectAi={() => {
+            setShowNewCampaignModal(false);
+            onOpenNewCampaign();
+          }}
+          onSelectCsv={() => {
+            setShowNewCampaignModal(false);
+            setShowCsvModal(true);
+          }}
+        />
+      )}
+
+      {/* CSV Import Modal */}
+      {showCsvModal && (
+        <CsvImportModal
+          onClose={() => {
+            setShowCsvModal(false);
+            setCsvError("");
+            setCsvParsedPreview([]);
+          }}
+          onUploadFile={handleCsvFileUpload}
+          onApply={handleApplyCsvImport}
+          previewLeads={csvParsedPreview}
+          error={csvError}
+        />
+      )}
+
+      {toast && (
+        <div role="status" className="fixed right-5 bottom-5 z-[100] rounded-xl bg-ink px-4 py-3 text-sm font-bold text-white shadow-xl">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }
