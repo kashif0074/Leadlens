@@ -1015,19 +1015,15 @@ export default function LeadManagementView({
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-end gap-3 w-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onAddToConnect) {
-                      onAddToConnect(leads);
-                    } else {
-                      onSelectAll([...new Set([...selectedLeadIds, ...filteredIds])]);
-                    }
-                  }}
-                  className="btn btn-secondary text-xs cursor-pointer"
-                >
-                  Add to Connect
-                </button>
+                {onAddToConnect && (
+                  <button
+                    type="button"
+                    onClick={() => onAddToConnect(leads)}
+                    className="btn btn-secondary text-xs cursor-pointer"
+                  >
+                    Add to Connect
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onSelectAll(leads.map((lead) => lead.id))}

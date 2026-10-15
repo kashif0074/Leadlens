@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Layers } from "lucide-react";
+import { Layers, Upload } from "lucide-react";
 import type { AppModule, Campaign, Lead } from "../../types";
 import LeadManagementView from "../leads/LeadManagementView";
+import {
+  CsvImportModal,
+  REQUIRED_CSV_FORMAT_MESSAGE,
+  validateAndParseCsv,
+} from "./CampaignsModule";
 
 interface LeadsModuleProps {
   leads: Lead[];
@@ -13,6 +18,7 @@ interface LeadsModuleProps {
   initialSelectedIds?: string[];
   onSendMail?: (selectedLeads: Lead[]) => void;
   onNavigate?: (module: AppModule) => void;
+  onImportCsvLeads?: (leads: Lead[]) => void;
 }
 
 export default function LeadsModule({
@@ -23,9 +29,49 @@ export default function LeadsModule({
   initialSelectedIds,
   onSendMail,
   onNavigate: _onNavigate,
+  onImportCsvLeads,
 }: LeadsModuleProps) {
-  const importedOnly = leads.length > 0 && leads.every((lead) => lead.importSource === "csv");
   const [feedback, setFeedback] = useState("");
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [csvError, setCsvError] = useState("");
+  const [csvParsedPreview, setCsvParsedPreview] = useState<Lead[]>([]);
+
+  const handleCsvFileUpload = (file: File) => {
+    setCsvError("");
+    setCsvParsedPreview([]);
+
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith(".csv")) {
+      setCsvError(REQUIRED_CSV_FORMAT_MESSAGE);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const content = (e.target?.result as string) || "";
+      const result = validateAndParseCsv(file, content);
+      if (!result.valid || !result.leads.length) {
+        setCsvError(result.errorMessage || REQUIRED_CSV_FORMAT_MESSAGE);
+        setCsvParsedPreview([]);
+      } else {
+        setCsvError("");
+        setCsvParsedPreview(result.leads);
+      }
+    };
+    reader.onerror = () => {
+      setCsvError(REQUIRED_CSV_FORMAT_MESSAGE);
+      setCsvParsedPreview([]);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleApplyCsvImport = () => {
+    if (!csvParsedPreview.length) return;
+    const imported = [...csvParsedPreview];
+    setShowCsvModal(false);
+    setCsvParsedPreview([]);
+    onImportCsvLeads?.(imported);
+  };
 
   // Group connected leads by their associated campaign
   const campaignGroups = useMemo(() => {
@@ -139,7 +185,7 @@ export default function LeadsModule({
               </div>
             </div>
 
-            {/* Campaign Filter Tabs */}
+            {/* Campaign Filter Tabs & Import CSV Action */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1 lg:pt-0">
               <button
                 type="button"
@@ -185,6 +231,17 @@ export default function LeadsModule({
                   </button>
                 );
               })}
+
+              {onImportCsvLeads && (
+                <button
+                  type="button"
+                  onClick={() => setShowCsvModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 py-1.5 text-xs font-bold text-ink shadow-2xs hover:bg-mist hover:text-green transition-all cursor-pointer ml-1"
+                >
+                  <Upload className="h-3.5 w-3.5 text-green" />
+                  <span>Import CSV</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -207,22 +264,64 @@ export default function LeadsModule({
         </div>
       )}
 
+      {/* Empty State when no leads are connected */}
+      {leads.length === 0 && (
+        <div className="surface rounded-3xl border border-line bg-white p-8 text-center shadow-xs">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-green-soft text-green shadow-2xs">
+            <Upload className="h-6 w-6 text-green" />
+          </div>
+          <h2 className="mt-4 font-serif text-2xl font-bold text-ink">No leads connected yet</h2>
+          <p className="mx-auto mt-2 max-w-md text-xs text-muted">
+            Import a CSV file to automatically add leads to this screen, or launch an AI campaign and click &quot;Add to Connect&quot;.
+          </p>
+          {onImportCsvLeads && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowCsvModal(true)}
+                className="btn btn-primary inline-flex items-center gap-2 text-xs cursor-pointer"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Import CSV</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Leads Management Table & Filtering */}
-      <LeadManagementView
-        leads={visibleLeads}
-        selectedLeadIds={selectedIds}
-        onToggleLead={toggleLead}
-        onSelectAll={(ids = visibleLeads.map((lead) => lead.id)) => setSelectedIds(new Set(ids))}
-        onClearAll={() => setSelectedIds(new Set())}
-        onContinue={handleContinue}
-        continueLabel={
-          selectedCampaignId === "all"
-            ? "Review campaign setup"
-            : `Review ${currentCampaignGroup?.name ? `"${currentCampaignGroup.name}"` : "campaign"} setup`
-        }
-        showFilters={!importedOnly}
-        readOnly={importedOnly}
-      />
+      {leads.length > 0 && (
+        <LeadManagementView
+          leads={visibleLeads}
+          selectedLeadIds={selectedIds}
+          onToggleLead={toggleLead}
+          onSelectAll={(ids = visibleLeads.map((lead) => lead.id)) => setSelectedIds(new Set(ids))}
+          onClearAll={() => setSelectedIds(new Set())}
+          onContinue={handleContinue}
+          continueLabel={
+            selectedCampaignId === "all"
+              ? "Review campaign setup"
+              : `Review ${currentCampaignGroup?.name ? `"${currentCampaignGroup.name}"` : "campaign"} setup`
+          }
+          showFilters={true}
+          readOnly={false}
+        />
+      )}
+
+      {/* CSV Import Modal */}
+      {showCsvModal && (
+        <CsvImportModal
+          onClose={() => {
+            setShowCsvModal(false);
+            setCsvError("");
+            setCsvParsedPreview([]);
+          }}
+          onUploadFile={handleCsvFileUpload}
+          onApply={handleApplyCsvImport}
+          previewLeads={csvParsedPreview}
+          error={csvError}
+        />
+      )}
     </div>
   );
 }

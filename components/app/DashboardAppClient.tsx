@@ -243,6 +243,39 @@ export default function DashboardAppClient() {
           provider: savedCampaign.provider ?? "",
           allLeads: savedLeads,
         });
+
+        // Ensure CSV-imported leads from campaigns automatically appear in connectedLeads
+        const csvLeadsFromCampaigns: Lead[] = [];
+        for (const camp of restoredCampaigns) {
+          const campLeads = (camp.selectedLeads ?? []) as Lead[];
+          for (const lead of campLeads) {
+            if (lead.importSource === "csv" || camp.id.startsWith("campaign-csv-")) {
+              csvLeadsFromCampaigns.push({
+                ...lead,
+                campaignId: lead.campaignId || camp.id,
+                campaignName: lead.campaignName || camp.displayName || camp.name,
+                importSource: "csv",
+              });
+            }
+          }
+        }
+        if (csvLeadsFromCampaigns.length > 0) {
+          setConnectedLeads((current) => {
+            const existingKeys = new Set(
+              current.map((l) => `${l.campaignId || ""}::${l.id || l.email?.toLowerCase().trim()}`)
+            );
+            const newLeads = csvLeadsFromCampaigns.filter((lead) => {
+              const key = `${lead.campaignId || ""}::${lead.id || lead.email?.toLowerCase().trim()}`;
+              return !existingKeys.has(key);
+            });
+            if (newLeads.length === 0) return current;
+            const merged = [...current, ...newLeads];
+            try {
+              window.localStorage.setItem("leadlens-connected-leads", JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
+        }
       })
       .catch((error) => console.error("[Dashboard] Error loading campaigns:", error))
       .finally(() => setLoadingWorkspace(false));
@@ -330,11 +363,11 @@ export default function DashboardAppClient() {
     setCurrentModule("email-sequence");
   };
 
-  const handleImportCsvLeads = async (importedLeads: Lead[]) => {
+  const handleImportCsvLeads = async (
+    importedLeads: Lead[],
+    options?: { navigateTo?: AppModule },
+  ) => {
     if (!importedLeads.length) return;
-
-    setGeneratedLeads(importedLeads);
-    setSequenceLeads(importedLeads);
 
     const leadCount = importedLeads.length;
     const uniqueCompanies = Array.from(new Set(importedLeads.map((lead) => lead.company.trim())))
@@ -345,8 +378,8 @@ export default function DashboardAppClient() {
       .map((lead) => (/^Lead \d+$/i.test(lead.name.trim()) ? lead.email : lead.name || lead.email))
       .filter(Boolean)
       .join(", ");
-    const campaignName = companySummary || contactSummary;
-    const prompt = `Outreach campaign for ${leadCount} imported prospects across ${companySummary}.`;
+    const campaignName = companySummary || contactSummary || `Imported CSV (${leadCount} leads)`;
+    const prompt = `Outreach campaign for ${leadCount} imported prospects across ${companySummary || "imported contacts"}.`;
 
     const defaultSequence: Campaign["sequence"] = [
       {
@@ -401,6 +434,39 @@ export default function DashboardAppClient() {
         campaign?: Campaign & { prompt: string; selectedLeads?: Lead[] };
         error?: string;
       };
+
+      const finalCampaignId = result.campaign?.id || `campaign-csv-${Date.now()}`;
+      const finalCampaignName = result.campaign?.name || campaignName;
+
+      // Tag all CSV imported leads with their campaign association
+      const taggedImportedLeads: Lead[] = importedLeads.map((lead) => ({
+        ...lead,
+        campaignId: finalCampaignId,
+        campaignName: finalCampaignName,
+        importSource: "csv" as const,
+      }));
+
+      // Automatically add CSV-imported leads to connectedLeads so they appear on the Leads screen
+      setConnectedLeads((current) => {
+        const existingKeys = new Set(
+          current.map((l) => `${l.campaignId || ""}::${l.id || l.email?.toLowerCase().trim()}`),
+        );
+        const newLeads = taggedImportedLeads.filter((lead) => {
+          const key = `${lead.campaignId || ""}::${lead.id || lead.email?.toLowerCase().trim()}`;
+          return !existingKeys.has(key);
+        });
+        if (newLeads.length === 0) return current;
+        const merged = [...current, ...newLeads];
+        try {
+          window.localStorage.setItem("leadlens-connected-leads", JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+
+      setLeadsActiveCampaignId(finalCampaignId);
+      setGeneratedLeads(taggedImportedLeads);
+      setSequenceLeads(taggedImportedLeads);
+
       const savedCampaign: Campaign = result.campaign
         ? {
             id: result.campaign.id,
@@ -413,11 +479,11 @@ export default function DashboardAppClient() {
             sequence: result.campaign.sequence?.length ? result.campaign.sequence : defaultSequence,
             personalizedEmails: result.campaign.personalizedEmails || personalizedEmails,
             selectedLeadIds,
-            selectedLeads: importedLeads,
+            selectedLeads: taggedImportedLeads,
           }
         : {
-            id: `campaign-csv-${Date.now()}`,
-            name: campaignName,
+            id: finalCampaignId,
+            name: finalCampaignName,
             brief: prompt,
             status: "Ready",
             leadsCount: leadCount,
@@ -426,16 +492,16 @@ export default function DashboardAppClient() {
             sequence: defaultSequence,
             personalizedEmails,
             selectedLeadIds,
-            selectedLeads: importedLeads,
+            selectedLeads: taggedImportedLeads,
           };
 
       const context: CampaignLaunchContext = {
         prompt,
         selectedLeadIds,
-        selectedLeads: importedLeads,
+        selectedLeads: taggedImportedLeads,
         connectedEmail: campaignLaunchContext?.connectedEmail ?? "",
         provider: campaignLaunchContext?.provider ?? "",
-        allLeads: importedLeads,
+        allLeads: taggedImportedLeads,
       };
 
       window.localStorage.setItem("leadlens-workspace-context", JSON.stringify(context));
@@ -443,12 +509,43 @@ export default function DashboardAppClient() {
       setCampaigns((current) => [savedCampaign, ...current.filter((c) => c.id !== savedCampaign.id)]);
       setActiveCampaignId(savedCampaign.id);
       setStandaloneCampaignEntry(false);
-      setCurrentModule("campaign");
+      setCurrentModule(options?.navigateTo || "campaign");
     } catch (err) {
       console.error("[Dashboard] Failed to create campaign on server for CSV leads:", err);
+      const fallbackCampaignId = `campaign-csv-${Date.now()}`;
+      const fallbackCampaignName = campaignName;
+
+      const taggedImportedLeads: Lead[] = importedLeads.map((lead) => ({
+        ...lead,
+        campaignId: fallbackCampaignId,
+        campaignName: fallbackCampaignName,
+        importSource: "csv" as const,
+      }));
+
+      // Automatically add CSV-imported leads to connectedLeads so they appear on the Leads screen
+      setConnectedLeads((current) => {
+        const existingKeys = new Set(
+          current.map((l) => `${l.campaignId || ""}::${l.id || l.email?.toLowerCase().trim()}`),
+        );
+        const newLeads = taggedImportedLeads.filter((lead) => {
+          const key = `${lead.campaignId || ""}::${lead.id || lead.email?.toLowerCase().trim()}`;
+          return !existingKeys.has(key);
+        });
+        if (newLeads.length === 0) return current;
+        const merged = [...current, ...newLeads];
+        try {
+          window.localStorage.setItem("leadlens-connected-leads", JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+
+      setLeadsActiveCampaignId(fallbackCampaignId);
+      setGeneratedLeads(taggedImportedLeads);
+      setSequenceLeads(taggedImportedLeads);
+
       const fallbackCampaign: Campaign = {
-        id: `campaign-csv-${Date.now()}`,
-        name: campaignName,
+        id: fallbackCampaignId,
+        name: fallbackCampaignName,
         brief: prompt,
         status: "Ready",
         leadsCount: leadCount,
@@ -457,23 +554,23 @@ export default function DashboardAppClient() {
         sequence: defaultSequence,
         personalizedEmails,
         selectedLeadIds,
-        selectedLeads: importedLeads,
+        selectedLeads: taggedImportedLeads,
       };
 
       const context: CampaignLaunchContext = {
         prompt,
         selectedLeadIds,
-        selectedLeads: importedLeads,
+        selectedLeads: taggedImportedLeads,
         connectedEmail: campaignLaunchContext?.connectedEmail ?? "",
         provider: campaignLaunchContext?.provider ?? "",
-        allLeads: importedLeads,
+        allLeads: taggedImportedLeads,
       };
 
       setCampaignLaunchContext(context);
       setCampaigns((current) => [fallbackCampaign, ...current.filter((c) => c.id !== fallbackCampaign.id)]);
       setActiveCampaignId(fallbackCampaign.id);
       setStandaloneCampaignEntry(false);
-      setCurrentModule("campaign");
+      setCurrentModule(options?.navigateTo || "campaign");
     }
   };
 
@@ -630,6 +727,7 @@ export default function DashboardAppClient() {
               initialSelectedIds={connectedLeads.map((l) => l.id)}
               onSendMail={handleSendMail}
               onNavigate={(mod) => setCurrentModule(mod === "campaigns" ? "campaign" : mod)}
+              onImportCsvLeads={(imported) => handleImportCsvLeads(imported, { navigateTo: "leads" })}
             />
           )}
 
