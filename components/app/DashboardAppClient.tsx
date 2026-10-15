@@ -45,15 +45,23 @@ export default function DashboardAppClient() {
   const [leadGenerationPrompt, setLeadGenerationPrompt] = useState("");
   const [sequenceLeads, setSequenceLeads] = useState<Lead[]>([]);
   const [generatedLeads, setGeneratedLeads] = useState<Lead[]>([]);
+  const [connectedLeads, setConnectedLeads] = useState<Lead[]>([]);
+  const [leadsActiveCampaignId, setLeadsActiveCampaignId] = useState<string>("");
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
   const [onboardingGenerating, setOnboardingGenerating] = useState(false);
   const [onboardingError, setOnboardingError] = useState("");
   const hasInitializedWorkspace = useRef(false);
 
-  // Check query params on mount
+  // Check query params on mount (for deep-linking from push notifications)
   useEffect(() => {
     if (searchParams.get("action") === "new-campaign") {
       const timer = window.setTimeout(() => setIsPromptOverlayOpen(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const targetModule = searchParams.get("module");
+    const targetDeliveryId = searchParams.get("deliveryId");
+    if (targetModule === "inbox" || targetDeliveryId) {
+      const timer = window.setTimeout(() => setCurrentModule("inbox"), 0);
       return () => window.clearTimeout(timer);
     }
   }, [searchParams]);
@@ -72,6 +80,18 @@ export default function DashboardAppClient() {
         return () => window.clearTimeout(timer);
       } catch {
         window.localStorage.removeItem("leadlens-workspace-context");
+      }
+    }
+
+    const savedConnected = window.localStorage.getItem("leadlens-connected-leads");
+    if (savedConnected) {
+      try {
+        const parsed = JSON.parse(savedConnected) as Lead[];
+        if (Array.isArray(parsed)) {
+          setConnectedLeads(parsed);
+        }
+      } catch {
+        window.localStorage.removeItem("leadlens-connected-leads");
       }
     }
   }, []);
@@ -109,6 +129,8 @@ export default function DashboardAppClient() {
       sentCount: 0,
       replyRate: 0,
       sequence: result.campaign.sequence,
+      selectedLeadIds: context.selectedLeadIds,
+      selectedLeads: context.allLeads,
     };
 
     setCampaigns((current) => [newCampaign, ...current.filter((c) => c.id !== newCampaign.id)]);
@@ -455,7 +477,45 @@ export default function DashboardAppClient() {
     }
   };
 
-  const handleAddToConnect = () => {
+  const handleAddToConnect = (leadsToAdd?: Lead[], campaignId?: string, campaignName?: string) => {
+    const targetCampaignId = campaignId || activeCampaignId;
+    const targetCampaign = campaigns.find((c) => c.id === targetCampaignId);
+    const targetCampaignName =
+      campaignName || targetCampaign?.displayName || targetCampaign?.name || "Campaign";
+
+    const rawIncoming = leadsToAdd && leadsToAdd.length > 0 ? leadsToAdd : generatedLeads;
+    const incoming = rawIncoming.map((lead) => ({
+      ...lead,
+      campaignId: lead.campaignId || targetCampaignId,
+      campaignName: lead.campaignName || targetCampaignName,
+    }));
+
+    if (incoming && incoming.length > 0) {
+      setConnectedLeads((current) => {
+        const existingKeys = new Set(
+          current.map(
+            (l) => `${l.campaignId || ""}::${l.id || l.email?.toLowerCase().trim()}`,
+          ),
+        );
+
+        const newLeads = incoming.filter((lead) => {
+          const key = `${lead.campaignId || ""}::${lead.id || lead.email?.toLowerCase().trim()}`;
+          return !existingKeys.has(key);
+        });
+
+        if (newLeads.length === 0) return current;
+
+        const merged = [...current, ...newLeads];
+        try {
+          window.localStorage.setItem("leadlens-connected-leads", JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+    }
+
+    if (targetCampaignId) {
+      setLeadsActiveCampaignId(targetCampaignId);
+    }
     setStandaloneCampaignEntry(false);
     setCurrentModule("leads");
   };
@@ -554,6 +614,8 @@ export default function DashboardAppClient() {
               launched={liveCampaigns.length > 0}
               onNavigate={(mod) => setCurrentModule(mod === "campaigns" ? "campaign" : (mod as AppModule))}
               connectedEmail={campaignLaunchContext?.connectedEmail}
+              initialFolder={(searchParams.get("folder") as "inbox" | "sent") || (searchParams.get("deliveryId") ? "sent" : undefined)}
+              initialDeliveryId={searchParams.get("deliveryId") || undefined}
             />
           )}
           {currentModule === "meetings" && <MeetingsModule launched={liveCampaigns.length > 0} />}
@@ -561,10 +623,13 @@ export default function DashboardAppClient() {
 
           {currentModule === "leads" && (
             <LeadsModule
-              leads={generatedLeads}
+              leads={connectedLeads}
+              campaigns={campaigns}
+              activeCampaignId={leadsActiveCampaignId || activeCampaignId}
               connectedEmail={campaignLaunchContext?.connectedEmail}
-              initialSelectedIds={campaignLaunchContext?.selectedLeadIds}
+              initialSelectedIds={connectedLeads.map((l) => l.id)}
               onSendMail={handleSendMail}
+              onNavigate={(mod) => setCurrentModule(mod === "campaigns" ? "campaign" : mod)}
             />
           )}
 

@@ -6,12 +6,11 @@ import type { Lead, Campaign } from "@/types";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAILS_PER_SENDER_PER_24_HOURS = 50;
-const MIN_SEND_DELAY_MS = 2000;
-const MAX_SEND_DELAY_MS = 3500;
+export const EXACT_SEND_INTERVAL_MS = 2 * 60 * 1000; // Exactly 2 minutes (120,000 ms)
 export const MAX_DELIVERY_ATTEMPTS = 5;
 const MAX_RETRY_DELAY_MS = 30 * 60 * 1000;
 const STALE_SENDING_MS = 5 * 60 * 1000;
-const SENDER_LEASE_MS = 2 * 60 * 1000;
+const SENDER_LEASE_MS = 3 * 60 * 1000; // 3 minute lease to comfortably cover a 2-minute cadence
 
 export function isRetryableEmailError(error: unknown): boolean {
   const value = error as {
@@ -37,7 +36,7 @@ export function getEmailRetryAt(attempt: number, now = Date.now()): Date {
 }
 
 export function getControlledSendDelay(): number {
-  return MIN_SEND_DELAY_MS + Math.floor(Math.random() * (MAX_SEND_DELAY_MS - MIN_SEND_DELAY_MS));
+  return EXACT_SEND_INTERVAL_MS;
 }
 
 export async function acquireSenderSendLease(emailAccountId: string, userId: string): Promise<Date | null> {
@@ -579,6 +578,24 @@ export async function processAllPendingQueueItems(maxBatchSize = 5): Promise<{
             error: null,
           },
         });
+
+        // Enforce exactly 2-minute interval before the next queued item can be sent
+        const nextPending = await db.emailDelivery.findFirst({
+          where: {
+            campaignId: campaign.id,
+            status: "Pending",
+            id: { not: delivery.id },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+
+        if (nextPending) {
+          const nextScheduledTime = new Date(Date.now() + EXACT_SEND_INTERVAL_MS);
+          await db.emailDelivery.update({
+            where: { id: nextPending.id },
+            data: { nextAttemptAt: nextScheduledTime },
+          });
+        }
 
         summary.sent++;
         await refreshCampaignDeliveryState(campaign.id);

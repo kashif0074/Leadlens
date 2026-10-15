@@ -9,11 +9,11 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
-  Check,
   CornerUpLeft,
   X,
   SlidersHorizontal,
   Menu,
+  Eye,
 } from "lucide-react";
 import type { InboxEmailItem } from "@/app/api/inbox/route";
 
@@ -21,6 +21,8 @@ interface InboxModuleProps {
   launched?: boolean;
   onNavigate?: (module: string) => void;
   connectedEmail?: string;
+  initialFolder?: "inbox" | "sent";
+  initialDeliveryId?: string;
 }
 
 type ActiveFolder = "inbox" | "sent";
@@ -132,12 +134,14 @@ function cleanReplyBody(raw: string): string {
 
 export default function InboxModule({
   connectedEmail,
+  initialFolder,
+  initialDeliveryId,
 }: InboxModuleProps) {
   // Collapsible Left Navigation State
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // Folder Navigation State
-  const [activeFolder, setActiveFolder] = useState<ActiveFolder>("inbox");
+  const [activeFolder, setActiveFolder] = useState<ActiveFolder>(initialFolder || "inbox");
 
   // Filters State
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -212,6 +216,34 @@ export default function InboxModule({
       window.clearInterval(interval);
     };
   }, [fetchEmails]);
+
+  // Deep-linking: auto-select exact sent email when deliveryId is provided
+  useEffect(() => {
+    if (initialFolder) {
+      const timer = window.setTimeout(() => setActiveFolder(initialFolder), 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [initialFolder]);
+
+  useEffect(() => {
+    if (initialDeliveryId && (sentItems.length > 0 || inboxItems.length > 0)) {
+      const allItems = [...sentItems, ...inboxItems];
+      const found = allItems.find(
+        (item) =>
+          item.id === initialDeliveryId ||
+          item.messages?.some((m) => m.id === initialDeliveryId || m.deliveryId === initialDeliveryId)
+      );
+      if (found) {
+        const timer = window.setTimeout(() => {
+          setSelectedEmailId(found.id);
+          if (found.folder) {
+            setActiveFolder(found.folder);
+          }
+        }, 0);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [initialDeliveryId, sentItems, inboxItems]);
 
   const handleBackToList = useCallback(() => {
     setSelectedEmailId(null);
@@ -666,8 +698,14 @@ export default function InboxModule({
                             </div>
                           </div>
 
-                          <div className="text-right shrink-0 text-xs text-muted font-medium">
+                          <div className="text-right shrink-0 flex flex-col items-end gap-1.5 text-xs text-muted font-medium">
                             <time>{formatDetailDate(msg.sentAt || msg.createdAt)}</time>
+                            {((msg.opensCount && msg.opensCount > 0) || (selectedEmail.opensCount && selectedEmail.opensCount > 0)) && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#00675f]/10 text-[#00675f] px-2 py-0.5 text-[11px] font-semibold border border-[#00675f]/20">
+                                <Eye className="h-3 w-3" />
+                                Opened {(msg.opensCount || selectedEmail.opensCount || 1) > 1 ? `${msg.opensCount || selectedEmail.opensCount}x` : "1x"}
+                              </span>
+                            )}
                           </div>
                         </div>
 

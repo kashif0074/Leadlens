@@ -168,7 +168,7 @@ export function escapeHtml(str: string): string {
  * Converts a plain-text email message into clean, spam-safe, semantic HTML.
  * Avoids aggressive styles, external trackers, or spammy markup.
  */
-export function textToCleanHtml(plainText: string, unsubscribeUrl?: string): string {
+export function textToCleanHtml(plainText: string, unsubscribeUrl?: string, trackingUrl?: string): string {
   const paragraphs = plainText
     .split(/\n{2,}/)
     .map((p) => p.trim())
@@ -191,6 +191,13 @@ export function textToCleanHtml(plainText: string, unsubscribeUrl?: string): str
     `;
   }
 
+  let trackingHtml = "";
+  if (trackingUrl) {
+    trackingHtml = `<img src="${escapeHtml(
+      trackingUrl
+    )}" width="1" height="1" alt="" style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;border:0;" />`;
+  }
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -201,6 +208,7 @@ export function textToCleanHtml(plainText: string, unsubscribeUrl?: string): str
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 16px 20px; background-color: #ffffff; color: #222222; max-width: 600px;">
   ${htmlParagraphs.join("\n")}
   ${unsubscribeHtml}
+  ${trackingHtml}
 </body>
 </html>`;
 }
@@ -215,6 +223,7 @@ export interface BuildMimeOptions {
   inReplyTo?: string;
   references?: string;
   unsubscribeUrl?: string;
+  trackingUrl?: string;
   senderDomain?: string;
 }
 
@@ -248,6 +257,7 @@ export function buildCompliantMimeMessage(options: BuildMimeOptions): string {
     inReplyTo,
     references,
     unsubscribeUrl,
+    trackingUrl,
     senderDomain = "mail.leadlens.ai",
   } = options;
 
@@ -263,7 +273,7 @@ export function buildCompliantMimeMessage(options: BuildMimeOptions): string {
     : plainText.trim();
 
   // Construct clean HTML part
-  const htmlContent = textToCleanHtml(plainText, unsubscribeUrl);
+  const htmlContent = textToCleanHtml(plainText, unsubscribeUrl, trackingUrl);
 
   const headers: string[] = [
     `From: ${sanitizeMimeHeader(from)}`,

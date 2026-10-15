@@ -42,7 +42,7 @@ interface CampaignsModuleProps {
   launchContext?: CampaignLaunchContext | null;
   leads: Lead[];
   onOpenNewCampaign: () => void;
-  onAddToConnect: () => void;
+  onAddToConnect: (leadsToAdd?: Lead[], campaignId?: string, campaignName?: string) => void;
   onLaunch: (payload: { selectedLeadIds: string[]; selectedLeads: Lead[]; connectedEmail: string; provider: string }) => Promise<{ sentCount: number; failedCount: number; pendingCount: number; total: number; status: Campaign["status"] }>;
   onNavigate?: (module: AppModule) => void;
   onImportCsvLeads?: (leads: Lead[]) => void;
@@ -938,7 +938,20 @@ export default function CampaignsModule({
             }}
             onSelectAll={(ids = leads.map((lead) => lead.id)) => setSelectedIds(new Set(ids))}
             onClearAll={() => setSelectedIds(new Set())}
-            onAddToConnect={importedOnly ? undefined : onAddToConnect}
+            onAddToConnect={
+              importedOnly
+                ? undefined
+                : (leadsToAdd) => {
+                    const currentCampaignId = campaign?.id || activeCampaignId;
+                    const currentCampaignName = activeCampaignName;
+                    const taggedLeads = (leadsToAdd || effectiveLeads).map((lead) => ({
+                      ...lead,
+                      campaignId: currentCampaignId,
+                      campaignName: currentCampaignName,
+                    }));
+                    onAddToConnect(taggedLeads, currentCampaignId, currentCampaignName);
+                  }
+            }
             onContinue={() => goTo(1)}
             continueLabel="Continue to campaign setup"
             showFilters={!importedOnly}

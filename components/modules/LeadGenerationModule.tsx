@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useSession, signIn } from "next-auth/react";
-import { ArrowLeft, ArrowRight, Loader2, Check, AlertCircle, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Check, AlertCircle, RotateCcw, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { leadDomain } from "../../lib/leadDisplay";
 import type { Lead } from "../../types";
 import LeadLensLogo from "../common/LeadLensLogo";
@@ -41,6 +41,14 @@ export default function LeadGenerationModule({
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [error, setError] = useState("");
   const [, setLoadingStep] = useState(0);
+
+  // Manual auth form states
+  const [manualEmail, setManualEmail] = useState("");
+  const [manualPassword, setManualPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [manualError, setManualError] = useState("");
+  const [manualNotice, setManualNotice] = useState("");
 
   // Selected leads: initialized to first 3 leads
   const [selected, setSelected] = useState<Set<string>>(() =>
@@ -179,6 +187,33 @@ export default function LeadGenerationModule({
       setIsSigningIn(false);
       setError(err instanceof Error ? err.message : "Unable to initialize Google sign-in. Please try again.");
     }
+  };
+
+  const handleCloseAuthModal = () => {
+    setShowAuthModal(false);
+    setManualError("");
+    setManualNotice("");
+  };
+
+  const handleManualAuth = (e: React.FormEvent) => {
+    e.preventDefault();
+    setManualError("");
+    setManualNotice("");
+
+    if (!manualEmail.trim()) {
+      setManualError("Please enter your email address.");
+      return;
+    }
+    if (!manualPassword) {
+      setManualError("Please enter your password.");
+      return;
+    }
+
+    setManualNotice(
+      isSignUp
+        ? "Direct email sign-up is not configured on this workspace. Please use 'Continue with Google' above to get started instantly."
+        : "Direct email and password sign-in is not configured on this workspace. Please use 'Continue with Google' above to access your workspace."
+    );
   };
 
   // Loading State
@@ -360,22 +395,22 @@ export default function LeadGenerationModule({
         </div>
       </div>
 
-      {/* Google Authentication Modal */}
+      {/* Authentication Modal */}
       {showAuthModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 backdrop-blur-xs p-4"
-          onClick={() => setShowAuthModal(false)}
+          onClick={handleCloseAuthModal}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-line bg-white p-7 sm:p-8 shadow-2xl"
+            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl border border-line bg-white p-7 sm:p-8 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <LeadLensLogo variant="nav" />
               <button
                 type="button"
-                onClick={() => setShowAuthModal(false)}
-                className="text-xs font-semibold text-muted hover:text-ink cursor-pointer"
+                onClick={handleCloseAuthModal}
+                className="text-xs font-semibold text-muted hover:text-ink cursor-pointer transition-colors"
               >
                 Close
               </button>
@@ -400,7 +435,8 @@ export default function LeadGenerationModule({
               </p>
             )}
 
-            <div className="mt-6 space-y-3">
+            <div className="mt-6 space-y-4">
+              {/* Google Sign In */}
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
@@ -437,13 +473,132 @@ export default function LeadGenerationModule({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowAuthModal(false)}
-                className="w-full rounded-2xl py-2 text-center text-xs font-semibold text-muted hover:text-ink cursor-pointer"
-              >
-                Review leads
-              </button>
+              {/* Clear Divider */}
+              <div className="relative flex items-center justify-center py-1">
+                <div className="w-full border-t border-line" />
+                <span className="absolute bg-white px-3 text-xs font-medium text-muted">
+                  or continue with email
+                </span>
+              </div>
+
+              {/* Manual Form Notice / Error */}
+              {manualError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 leading-relaxed">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+                  <span>{manualError}</span>
+                </div>
+              )}
+
+              {manualNotice && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 leading-relaxed">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                  <span>{manualNotice}</span>
+                </div>
+              )}
+
+              {/* Manual Email & Password Sign In */}
+              <form onSubmit={handleManualAuth} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-ink mb-1.5">
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted">
+                      <Mail className="h-4 w-4" />
+                    </div>
+                    <input
+                      type="email"
+                      value={manualEmail}
+                      onChange={(e) => {
+                        setManualEmail(e.target.value);
+                        if (manualError) setManualError("");
+                      }}
+                      placeholder="name@company.com"
+                      required
+                      className="w-full rounded-xl border border-line bg-white py-2.5 pl-10 pr-3.5 text-xs text-ink placeholder:text-muted/60 focus:border-green focus:outline-none focus:ring-2 focus:ring-green/15 transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-ink">
+                      Password
+                    </label>
+                    {!isSignUp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualNotice("Password recovery is managed directly through your Google account.");
+                        }}
+                        className="text-[11px] font-medium text-muted hover:text-green cursor-pointer transition-colors"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted">
+                      <Lock className="h-4 w-4" />
+                    </div>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      value={manualPassword}
+                      onChange={(e) => {
+                        setManualPassword(e.target.value);
+                        if (manualError) setManualError("");
+                      }}
+                      placeholder="Enter your password"
+                      required
+                      className="w-full rounded-xl border border-line bg-white py-2.5 pl-10 pr-10 text-xs text-ink placeholder:text-muted/60 focus:border-green focus:outline-none focus:ring-2 focus:ring-green/15 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-muted hover:text-ink cursor-pointer transition-colors"
+                      tabIndex={-1}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary w-full rounded-2xl py-3 text-sm font-bold shadow-xs cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>{isSignUp ? "Sign Up" : "Sign In"}</span>
+                </button>
+
+                <div className="text-center pt-1">
+                  <p className="text-xs text-muted">
+                    {isSignUp ? "Already have an account?" : "Don't have an account?"}{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSignUp(!isSignUp);
+                        setManualError("");
+                        setManualNotice("");
+                      }}
+                      className="font-bold text-green hover:underline cursor-pointer"
+                    >
+                      {isSignUp ? "Sign In" : "Sign Up"}
+                    </button>
+                  </p>
+                </div>
+              </form>
+
+              {/* Review Leads */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleCloseAuthModal}
+                  className="w-full rounded-2xl py-2 text-center text-xs font-semibold text-muted hover:text-ink cursor-pointer transition-colors"
+                >
+                  Review leads
+                </button>
+              </div>
             </div>
           </div>
         </div>

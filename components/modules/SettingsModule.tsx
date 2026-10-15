@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import { useSession, signOut } from "next-auth/react";
 import {
@@ -12,10 +12,22 @@ import {
   LogOut,
   Bell,
   Check,
+  Smartphone,
 } from "lucide-react";
 
 interface SettingsModuleProps {
   connectedEmail?: string;
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
 }
 
 export default function SettingsModule({ connectedEmail }: SettingsModuleProps) {
@@ -23,7 +35,64 @@ export default function SettingsModule({ connectedEmail }: SettingsModuleProps) 
   const [workspaceName, setWorkspaceName] = useState("My Workspace");
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [replyAlerts, setReplyAlerts] = useState(true);
+  const [openAlerts, setOpenAlerts] = useState(true);
+  const [pushStatus, setPushStatus] = useState<"default" | "granted" | "denied" | "unsupported">("default");
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPushStatus(Notification.permission);
+    } else {
+      setPushStatus("unsupported");
+    }
+  }, []);
+
+  const enableMobilePush = async () => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("Notification" in window)) {
+      alert("Push notifications are not supported on this browser.");
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      setPushStatus(permission);
+
+      if (permission !== "granted") {
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!vapidPublicKey) {
+        console.warn("No VAPID public key available");
+        return;
+      }
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+      }
+
+      const subJson = sub.toJSON();
+      if (subJson.endpoint && subJson.keys) {
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint: subJson.endpoint,
+            keys: subJson.keys,
+          }),
+        });
+      }
+    } catch (err) {
+      console.error("Failed to enable push notifications:", err);
+    }
+  };
 
   const userName = session?.user?.name || session?.user?.email || "LeadLens User";
   const userEmail = session?.user?.email || "";
@@ -196,6 +265,42 @@ export default function SettingsModule({ connectedEmail }: SettingsModuleProps) 
           </div>
 
           <div className="mt-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-line bg-canvas p-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold text-ink">Email Open Mobile Notifications</p>
+                  <span className="inline-flex items-center rounded-full bg-green-soft px-2 py-0.5 text-[10px] font-bold text-green-dark">
+                    Opens Sent Thread in Gmail
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted">
+                  Receive an instant mobile alert when a prospect opens your email. Tapping the alert opens the exact sent email directly in Gmail.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                {pushStatus === "granted" ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-green">
+                    <Check className="h-4 w-4" /> Active on this device
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={enableMobilePush}
+                    className="btn btn-secondary text-xs flex items-center gap-1.5 cursor-pointer py-1.5 px-3"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    Enable on this phone/browser
+                  </button>
+                )}
+                <input
+                  type="checkbox"
+                  checked={openAlerts}
+                  onChange={(e) => setOpenAlerts(e.target.checked)}
+                  className="h-4 w-4 rounded accent-green cursor-pointer"
+                />
+              </div>
+            </div>
+
             <label className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-canvas p-4 cursor-pointer hover:bg-mist/60 transition-colors">
               <div>
                 <p className="text-sm font-bold text-ink">Prospect Reply Alerts</p>

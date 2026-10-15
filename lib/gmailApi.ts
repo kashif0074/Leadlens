@@ -34,23 +34,7 @@ function base64UrlEncode(input: string): string {
     .replace(/=+$/, "");
 }
 
-/**
- * Sends an email via Google Gmail API with OAuth2 credentials.
- * Formats RFC-compliant multipart/alternative MIME message (plain text + clean HTML)
- * and applies rate-limit backoff on transient network/quota errors.
- */
-export async function sendGmailMessage({
-  emailAccountId,
-  userId,
-  to,
-  subject,
-  body,
-  threadId,
-  inReplyTo,
-  references,
-  unsubscribeUrl,
-  deliveryId,
-}: SendGmailParams): Promise<{ messageId?: string; threadId?: string }> {
+export async function getAuthenticatedGmailClient(emailAccountId: string, userId: string) {
   const account = await db.emailAccount.findFirst({
     where: {
       id: emailAccountId,
@@ -156,13 +140,39 @@ export async function sendGmailMessage({
     auth: oauth,
   });
 
+  return { gmail, account };
+}
+
+
+/**
+ * Sends an email via Google Gmail API with OAuth2 credentials.
+ * Formats RFC-compliant multipart/alternative MIME message (plain text + clean HTML)
+ * and applies rate-limit backoff on transient network/quota errors.
+ */
+export async function sendGmailMessage({
+  emailAccountId,
+  userId,
+  to,
+  subject,
+  body,
+  threadId,
+  inReplyTo,
+  references,
+  unsubscribeUrl,
+  deliveryId,
+}: SendGmailParams): Promise<{ messageId?: string; threadId?: string }> {
+  const { gmail, account } = await getAuthenticatedGmailClient(emailAccountId, userId);
+
   const fromHeader = formatFromHeader(account.displayName ?? "", account.email);
   const rawSenderDomain = account.email.includes("@") ? account.email.split("@")[1].toLowerCase() : "gmail.com";
   const senderDomain = /^[a-z0-9.-]+$/.test(rawSenderDomain) ? rawSenderDomain : "gmail.com";
   const safeDeliveryId = deliveryId?.replace(/[^a-zA-Z0-9_-]/g, "");
   const rfcMessageId = safeDeliveryId ? `<leadlens-${safeDeliveryId}@${senderDomain}>` : undefined;
 
-  // Build clean, standard multipart MIME message (text + HTML + headers)
+  const baseUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const trackingUrl = deliveryId ? `${baseUrl}/api/track/open/${encodeURIComponent(deliveryId)}` : undefined;
+
+  // Build clean, standard multipart MIME message (text + HTML + headers + tracking pixel)
   const mimeMessage = buildCompliantMimeMessage({
     to,
     from: fromHeader,
@@ -173,6 +183,7 @@ export async function sendGmailMessage({
     inReplyTo,
     references,
     unsubscribeUrl,
+    trackingUrl,
     senderDomain,
   });
 

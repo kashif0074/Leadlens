@@ -22,6 +22,8 @@ export type Lead = {
   status?: 'Discovered' | 'Contacted' | 'Replied' | 'Meeting Booked';
   linkedinUrl?: string;
   importSource?: "csv";
+  campaignId?: string;
+  campaignName?: string;
 };
 
 export type Campaign = {

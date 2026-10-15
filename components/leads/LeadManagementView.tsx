@@ -34,7 +34,7 @@ interface LeadManagementViewProps {
   onToggleLead: (id: string) => void;
   onSelectAll: (ids?: string[]) => void;
   onClearAll?: () => void;
-  onAddToConnect?: () => void;
+  onAddToConnect?: (leads?: Lead[]) => void;
   onContinue: () => void;
   continueLabel?: string;
   showContinue?: boolean;
@@ -187,6 +187,8 @@ export default function LeadManagementView({
   // Mobile / drawer state
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeDrawerLead, setActiveDrawerLead] = useState<Lead | null>(null);
+
+  const hasCampaigns = useMemo(() => leads.some((l) => Boolean(l.campaignName)), [leads]);
 
   // Hover Popover State
   const [hoveredLead, setHoveredLead] = useState<Lead | null>(null);
@@ -842,6 +844,9 @@ export default function LeadManagementView({
                   <th className="py-3.5 px-4 font-bold text-ink/80">Person</th>
                   <th className="py-3.5 px-4 font-bold text-ink/80">Role</th>
                   <th className="py-3.5 px-4 font-bold text-ink/80">Company</th>
+                  {hasCampaigns && (
+                    <th className="py-3.5 px-4 font-bold text-ink/80">Campaign</th>
+                  )}
                   <th className="py-3.5 px-4 font-bold text-ink/80">Email</th>
                   <th className="py-3.5 px-4 font-bold text-ink/80">LinkedIn Profile</th>
                   <th className="py-3.5 px-4 font-bold text-ink/80">Industry</th>
@@ -911,6 +916,14 @@ export default function LeadManagementView({
                           </span>
                         </div>
                       </td>
+                      {hasCampaigns && (
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-green-soft px-2.5 py-0.5 text-xs font-semibold text-green-dark border border-green/20 shadow-2xs">
+                            <Layers className="h-3 w-3 text-green shrink-0" />
+                            <span className="max-w-[150px] truncate">{lead.campaignName || "General Campaign"}</span>
+                          </span>
+                        </td>
+                      )}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-xs text-muted/90 font-mono bg-canvas/80 px-2.5 py-1 rounded-lg border border-line/60 group-hover:border-green/30 group-hover:bg-green-soft/30 group-hover:text-ink transition-all">
                           <Mail className="h-3 w-3 text-muted/60 shrink-0 group-hover:text-green transition-colors" />
@@ -1006,7 +1019,7 @@ export default function LeadManagementView({
                   type="button"
                   onClick={() => {
                     if (onAddToConnect) {
-                      onAddToConnect();
+                      onAddToConnect(leads);
                     } else {
                       onSelectAll([...new Set([...selectedLeadIds, ...filteredIds])]);
                     }

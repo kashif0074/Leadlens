@@ -31,6 +31,8 @@ export type InboxMessage = {
   sentAt?: string | null;
   createdAt: string;
   step?: number;
+  opensCount?: number;
+  lastOpenedAt?: string | null;
 };
 
 export type InboxEmailItem = {
@@ -50,6 +52,8 @@ export type InboxEmailItem = {
   campaignId?: string;
   campaignName?: string;
   leadId?: string;
+  opensCount?: number;
+  lastOpenedAt?: string | null;
   lead?: {
     id?: string;
     name: string;
@@ -110,6 +114,10 @@ export async function GET() {
           include: {
             campaign: {
               select: { id: true, name: true, connectedEmail: true },
+            },
+            opens: {
+              where: { isBot: false },
+              orderBy: { openedAt: "desc" },
             },
           },
           orderBy: { createdAt: "asc" },
@@ -215,6 +223,9 @@ export async function GET() {
 
       const isReplied = delivery.status === "Replied" || leadInfo?.status === "Replied" || leadInfo?.status === "Meeting Booked";
 
+      const opensCount = delivery.opens?.length || 0;
+      const lastOpenedAt = delivery.opens?.[0]?.openedAt ? delivery.opens[0].openedAt.toISOString() : null;
+
       const message: InboxMessage = {
         id: delivery.id,
         deliveryId: delivery.id,
@@ -231,6 +242,8 @@ export async function GET() {
         sentAt: delivery.sentAt ? delivery.sentAt.toISOString() : null,
         createdAt: delivery.createdAt.toISOString(),
         step: delivery.step,
+        opensCount,
+        lastOpenedAt,
       };
 
       if (!conversationMap.has(convKey)) {
@@ -251,6 +264,8 @@ export async function GET() {
           campaignId: delivery.campaignId,
           campaignName: delivery.campaign?.name || "Outbound Campaign",
           leadId: leadInfo?.id || delivery.leadId,
+          opensCount,
+          lastOpenedAt,
           lead: {
             id: leadInfo?.id,
             name: leadDisplayName,

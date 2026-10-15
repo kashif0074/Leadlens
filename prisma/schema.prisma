@@ -22,6 +22,8 @@ model User {
   emailAccounts     EmailAccount[]
   emailSuppressions EmailSuppression[]
   inboundEmails     InboundEmail[]
+  pushSubscriptions PushSubscription[]
+  alertSettings     AlertSettings?
 
   @@map("users")
 }
@@ -139,6 +141,7 @@ model EmailDelivery {
   updatedAt     DateTime       @updatedAt @map("updated_at")
   campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   inboundEmails InboundEmail[]
+  opens         EmailOpen[]
 
   @@unique([campaignId, leadId, step])
   @@index([campaignId, status])
@@ -291,4 +294,52 @@ model EmailSuppression {
   @@unique([userId, email])
   @@index([email])
   @@map("email_suppressions")
+}
+
+model EmailOpen {
+  id          String        @id @default(cuid())
+  deliveryId  String        @map("delivery_id")
+  openedAt    DateTime      @default(now()) @map("opened_at")
+  ipAddress   String?       @map("ip_address")
+  userAgent   String?       @map("user_agent") @db.Text
+  isFirstOpen Boolean       @default(false) @map("is_first_open")
+  isBot       Boolean       @default(false) @map("is_bot")
+  alertSent   Boolean       @default(false) @map("alert_sent")
+  alertError  String?       @map("alert_error") @db.Text
+
+  delivery    EmailDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId])
+  @@map("email_opens")
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  endpoint  String   @db.Text
+  p256dh    String   @db.Text
+  auth      String   @db.Text
+  userAgent String?  @map("user_agent") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model AlertSettings {
+  id              String   @id @default(cuid())
+  userId          String   @unique @map("user_id")
+  enabled         Boolean  @default(true)
+  firstOpenOnly   Boolean  @default(true) @map("first_open_only")
+  quietHoursStart Int?     @map("quiet_hours_start")
+  quietHoursEnd   Int?     @map("quiet_hours_end")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("alert_settings")
 }

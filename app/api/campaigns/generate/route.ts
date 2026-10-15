@@ -4,6 +4,7 @@ import { authOptions } from "@/auth";
 import { db } from "@/lib/db";
 import { generateCampaignEmails, generatePersonalizedEmailsForLead } from "@/lib/grok";
 import { personalizeEmailBody, personalizeText } from "@/lib/campaigns";
+import { generateHumanPersonalizedSequence } from "@/lib/emailVariations";
 import type { Campaign, Lead } from "@/types";
 
 export const runtime = "nodejs";
@@ -147,12 +148,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    for (const lead of selectedLeads) {
+    for (let i = 0; i < selectedLeads.length; i++) {
+      const lead = selectedLeads[i];
       const specificAiEmails = perLeadGeneratedMap.get(lead.id);
       if (specificAiEmails && specificAiEmails.length === 3) {
         personalizedEmails[lead.id] = specificAiEmails;
-      } else {
-        // Individualized template personalization strictly using this lead's own fields
+      } else if (sequence.length === 3 && sequence.some((s) => s.manuallyEdited)) {
+        // Respect manually edited sequence templates
         personalizedEmails[lead.id] = sequence.map((email) => ({
           step: email.step,
           delayDays: email.delayDays,
@@ -161,6 +163,10 @@ export async function POST(request: NextRequest) {
           body: personalizeEmailBody(email.body, lead),
           manuallyEdited: email.manuallyEdited ?? false,
         }));
+      } else {
+        // High quality human-written email format variation tailored per lead
+        const senderName = session.user.name || "LeadLens";
+        personalizedEmails[lead.id] = generateHumanPersonalizedSequence(lead, i, senderName);
       }
     }
 

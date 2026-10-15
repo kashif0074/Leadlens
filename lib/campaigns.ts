@@ -189,7 +189,7 @@ export function personalizeEmailBody(template: string, lead: Partial<Lead>): str
     "there";
 
   const body = personalizeText(template, lead);
-  const greeting = /^\s*(?:hi|hello|dear|hey)\s+[^,\n]+[,!]?[ \t]*/i;
+  const greeting = /^\s*(?:hi|hello|dear|hey)\s+[^,\n]+[,!]?[ \t]*\n*/i;
 
   if (greeting.test(body)) {
     return body.replace(greeting, `Hi ${firstName},\n\n`).trim();

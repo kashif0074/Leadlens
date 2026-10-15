@@ -746,6 +746,24 @@ export async function POST(request: NextRequest) {
           },
         });
 
+        // Enforce exactly 2-minute cadence: schedule the next pending item 2 minutes from now
+        const nextPending = await db.emailDelivery.findFirst({
+          where: {
+            campaignId: campaign.id,
+            status: "Pending",
+            id: { not: deliveryRecord.id },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+
+        if (nextPending) {
+          const nextScheduledTime = new Date(Date.now() + 2 * 60 * 1000);
+          await db.emailDelivery.update({
+            where: { id: nextPending.id },
+            data: { nextAttemptAt: nextScheduledTime },
+          });
+        }
+
         outcomes.push({
           leadId: lead.id,
           recipient,
