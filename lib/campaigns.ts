@@ -82,7 +82,7 @@ export function settingsStorageKey(userId: string) {
   return `leadlens-settings:${userId}`;
 }
 
-export function personalizeText(template: string, lead: Partial<Lead>): string {
+export function personalizeText(template: string, lead: Partial<Lead>, senderName = "LeadLens"): string {
   if (!template) return "";
 
   const firstName =
@@ -146,6 +146,7 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
     .replace(/\{\{\s*linkedin(?:_?(?:url|profile))?\s*\}\}/gi, linkedinUrl)
     .replace(/\{\{\s*email\s*\}\}/gi, email)
     .replace(/\{\{\s*domain\s*\}\}/gi, domain)
+    .replace(/\{\{\s*sender_?name\s*\}\}/gi, senderName)
 
     // Single braces {tag}
     .replace(/\{\s*first_?name\s*\}/gi, firstName)
@@ -160,6 +161,7 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
     .replace(/\{\s*industry\s*\}/gi, industry)
     .replace(/\{\s*location\s*\}/gi, location)
     .replace(/\{\s*city\s*\}/gi, city)
+    .replace(/\{\s*sender_?name\s*\}/gi, senderName)
 
     // Square brackets [tag]
     .replace(/\[\s*first_?name\s*\]/gi, firstName)
@@ -172,7 +174,9 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
     .replace(/\[\s*title\s*\]/gi, jobTitle)
     .replace(/\[\s*role\s*\]/gi, role)
     .replace(/\[\s*industry\s*\]/gi, industry)
-    .replace(/\[\s*location\s*\]/gi, location);
+    .replace(/\[\s*location\s*\]/gi, location)
+    .replace(/\[\s*(?:Your\s+Name|Sender\s*Name)\s*\]/gi, senderName)
+    .replace(/\[\s*Your\s+Company\s*\]/gi, "our team");
 
   // Clean up any remaining unresolved {{tags}}
   result = result.replace(/\{\{\s*[a-zA-Z0-9_-]+\s*\}\}/g, "");
@@ -180,7 +184,7 @@ export function personalizeText(template: string, lead: Partial<Lead>): string {
   return result.trim();
 }
 
-export function personalizeEmailBody(template: string, lead: Partial<Lead>): string {
+export function personalizeEmailBody(template: string, lead: Partial<Lead>, senderName = "LeadLens"): string {
   const firstName =
     (typeof lead.firstName === "string" && lead.firstName.trim()) ||
     (typeof lead.name === "string" && lead.name.trim() && !/^Lead \d+$/i.test(lead.name.trim())
@@ -188,7 +192,7 @@ export function personalizeEmailBody(template: string, lead: Partial<Lead>): str
       : "") ||
     "there";
 
-  const body = personalizeText(template, lead);
+  const body = personalizeText(template, lead, senderName);
   const greeting = /^\s*(?:hi|hello|dear|hey)\s+[^,\n]+[,!]?[ \t]*\n*/i;
 
   if (greeting.test(body)) {

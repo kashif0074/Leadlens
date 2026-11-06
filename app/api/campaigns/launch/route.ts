@@ -6,9 +6,9 @@ import { db } from "@/lib/db";
 import { sendGmailMessage } from "@/lib/gmailApi";
 import { personalizeEmailBody, personalizeText } from "@/lib/campaigns";
 import { createUnsubscribeUrl } from "@/lib/unsubscribe";
-import { getEmailRetryAt, isRetryableEmailError, MAX_DELIVERY_ATTEMPTS } from "@/lib/emailQueue";
+import { getEmailRetryAt, isRetryableEmailError, MAX_DELIVERY_ATTEMPTS, EXACT_SEND_INTERVAL_MS } from "@/lib/emailQueue";
 import { checkDomainAuthentication } from "@/lib/emailDeliverability";
-import "@/lib/scheduler";
+import { triggerEmailQueueProcessing } from "@/lib/scheduler";
 
 import type { Campaign, Lead } from "@/types";
 
@@ -646,8 +646,15 @@ export async function POST(request: NextRequest) {
         sendAttempts >= MAX_INLINE_SENDS_PER_LAUNCH ||
         (deliveryRecord.nextAttemptAt && deliveryRecord.nextAttemptAt > new Date())
       ) {
-        outcomes.push({ leadId: lead.id, recipient, status: "Pending" });
         pendingCount++;
+        const scheduledTime = new Date(Date.now() + pendingCount * EXACT_SEND_INTERVAL_MS);
+        if (!deliveryRecord.nextAttemptAt || deliveryRecord.nextAttemptAt <= new Date()) {
+          await db.emailDelivery.update({
+            where: { id: deliveryRecord.id },
+            data: { nextAttemptAt: scheduledTime },
+          });
+        }
+        outcomes.push({ leadId: lead.id, recipient, status: "Pending" });
         continue;
       }
 
@@ -746,7 +753,7 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        // Enforce exactly 2-minute cadence: schedule the next pending item 2 minutes from now
+        // Enforce 1-minute interval: ensure the next pending item is scheduled 1 minute from now
         const nextPending = await db.emailDelivery.findFirst({
           where: {
             campaignId: campaign.id,
@@ -757,11 +764,13 @@ export async function POST(request: NextRequest) {
         });
 
         if (nextPending) {
-          const nextScheduledTime = new Date(Date.now() + 2 * 60 * 1000);
-          await db.emailDelivery.update({
-            where: { id: nextPending.id },
-            data: { nextAttemptAt: nextScheduledTime },
-          });
+          const nextScheduledTime = new Date(Date.now() + EXACT_SEND_INTERVAL_MS);
+          if (!nextPending.nextAttemptAt || nextPending.nextAttemptAt < nextScheduledTime) {
+            await db.emailDelivery.update({
+              where: { id: nextPending.id },
+              data: { nextAttemptAt: nextScheduledTime },
+            });
+          }
         }
 
         outcomes.push({
@@ -794,6 +803,26 @@ export async function POST(request: NextRequest) {
             error: errorMessage.slice(0, 4000),
           },
         });
+
+        // Ensure one failed email does not stop the next pending items
+        const nextPending = await db.emailDelivery.findFirst({
+          where: {
+            campaignId: campaign.id,
+            status: "Pending",
+            id: { not: deliveryRecord.id },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+
+        if (nextPending) {
+          const nextScheduledTime = new Date(Date.now() + EXACT_SEND_INTERVAL_MS);
+          if (!nextPending.nextAttemptAt || nextPending.nextAttemptAt < nextScheduledTime) {
+            await db.emailDelivery.update({
+              where: { id: nextPending.id },
+              data: { nextAttemptAt: nextScheduledTime },
+            });
+          }
+        }
 
         outcomes.push({
           leadId: lead.id,
@@ -840,6 +869,8 @@ export async function POST(request: NextRequest) {
         failedCount: campaignFailedCount,
       },
     });
+
+    void triggerEmailQueueProcessing();
 
     return NextResponse.json({
       status: campaignStatus,

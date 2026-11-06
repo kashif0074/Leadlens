@@ -53,5 +53,17 @@ export function startBackgroundFollowUpScheduler() {
   }
 }
 
+export async function triggerEmailQueueProcessing(): Promise<void> {
+  if (global.__leadlensEmailQueueRunning) return;
+  global.__leadlensEmailQueueRunning = true;
+  try {
+    await processAllPendingQueueItems(3);
+  } catch (err) {
+    console.error("[Scheduler] Error processing queued campaign emails:", err);
+  } finally {
+    global.__leadlensEmailQueueRunning = false;
+  }
+}
+
 // Auto-start on server load
 startBackgroundFollowUpScheduler();

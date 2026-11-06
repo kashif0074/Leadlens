@@ -1,8 +1,7 @@
 import { db } from "@/lib/db";
-import { sendGmailMessage } from "@/lib/gmailApi";
 import { personalizeEmailBody, personalizeText } from "@/lib/campaigns";
 import { createUnsubscribeUrl } from "@/lib/unsubscribe";
-import { acquireSenderSendLease, getControlledSendDelay, getEmailRetryAt, isRetryableEmailError, MAX_DELIVERY_ATTEMPTS, refreshCampaignDeliveryState, releaseSenderSendLease } from "@/lib/emailQueue";
+import { EXACT_SEND_INTERVAL_MS, processAllPendingQueueItems } from "@/lib/emailQueue";
 import type { Lead } from "@/types";
 
 const MAX_EMAILS_PER_SENDER_PER_24_HOURS = 50;
@@ -164,9 +163,20 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
         ...repliedLeads.map((r) => r.leadId).filter(Boolean) as string[],
       ]);
 
+      // Track how many follow-ups are queued this run to stagger their intervals
+      let queuedFollowUpsCount = 0;
+
       // Process Follow-up 1 (Step 2) and Follow-up 2 (Step 3) for each lead
       for (const step1 of step1Deliveries) {
-        const lead = leadMap.get(step1.leadId) || {
+        let fetchedLead = leadMap.get(step1.leadId);
+        if (!fetchedLead) {
+          const dbLead = await db.lead.findUnique({ where: { id: step1.leadId } });
+          if (dbLead) {
+            fetchedLead = dbLead as unknown as Lead;
+            leadMap.set(fetchedLead.id, fetchedLead);
+          }
+        }
+        const lead: Lead = fetchedLead || {
           id: step1.leadId,
           email: step1.recipient,
           name: "there",
@@ -176,6 +186,7 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
           industry: "Industry",
           companySize: "10-50",
           country: "Global",
+          state: "Global",
           city: "Global",
           location: "Global",
           matchReason: "",
@@ -208,24 +219,22 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
           },
         });
 
-        if (fu1Step && (!step2Delivery || step2Delivery.status === "Pending" || step2Delivery.status === "Failed")) {
+        if (fu1Step && (!step2Delivery || step2Delivery.status === "Pending")) {
           const fu1TargetSendAt = resolveNextSendAt(fu1Step, step1.sentAt || step1.createdAt, 1, sequence);
 
           if (now.getTime() >= fu1TargetSendAt.getTime()) {
-            // Check daily limit before sending
-            const currentSent24h = await db.emailDelivery.count({
-              where: {
-                status: "Sent",
-                senderEmail: emailAccount.email,
-                sentAt: { gte: since24h },
-              },
-            });
-            if (currentSent24h >= MAX_EMAILS_PER_SENDER_PER_24_HOURS) {
-              break; // Daily cap hit
-            }
+            const personalizedStep2 = personalizedMap?.[lead.id]?.find((item) => item.step === 2);
+            const rawSubject = personalizedStep2?.subject || fu1Step?.subject || "Following up on my previous note";
+            const rawBody = personalizedStep2?.body || fu1Step?.body || "Following up to see if you have any questions.";
+            const subject = personalizeText(rawSubject, lead);
+            const bodyText = personalizeEmailBody(rawBody, lead);
+            const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
+            const recordedBody = `${bodyText}\n\nTo stop receiving these emails, unsubscribe: ${unsubscribeUrl}`;
 
-            // Create or claim Step 2 delivery
-            const deliveryRecord = await db.emailDelivery.upsert({
+            const scheduledTime = new Date(Date.now() + queuedFollowUpsCount * EXACT_SEND_INTERVAL_MS);
+            queuedFollowUpsCount++;
+
+            step2Delivery = await db.emailDelivery.upsert({
               where: {
                 campaignId_leadId_step: {
                   campaignId: campaign.id,
@@ -239,92 +248,19 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
                 step: 2,
                 recipient,
                 senderEmail: emailAccount.email,
-                subject: fu1Step.subject,
-                body: fu1Step.body,
+                subject,
+                body: recordedBody,
                 status: "Pending",
+                nextAttemptAt: scheduledTime,
               },
               update: {
                 recipient,
                 senderEmail: emailAccount.email,
+                subject,
+                body: recordedBody,
+                ...(step2Delivery?.nextAttemptAt ? {} : { nextAttemptAt: scheduledTime }),
               },
             });
-
-            const leaseUntil = await acquireSenderSendLease(emailAccount.id, campaign.userId);
-            if (!leaseUntil) {
-              summary.skipped++;
-              continue;
-            }
-
-            try {
-              const claim = await db.emailDelivery.updateMany({
-                where: {
-                  id: deliveryRecord.id,
-                  status: { in: ["Pending", "Failed"] },
-                  attemptCount: { lt: MAX_DELIVERY_ATTEMPTS },
-                  OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
-                },
-                data: { status: "Sending", attemptCount: { increment: 1 }, nextAttemptAt: null, error: null },
-              });
-
-              if (claim.count === 1) {
-                const attempt = deliveryRecord.attemptCount + 1;
-                try {
-                  const personalizedStep2 = personalizedMap?.[lead.id]?.find((item) => item.step === 2);
-                  const rawSubject = personalizedStep2?.subject || fu1Step?.subject || "Following up on my previous note";
-                  const rawBody = personalizedStep2?.body || fu1Step?.body || "Following up to see if you have any questions.";
-                  const subject = personalizeText(rawSubject, lead);
-                  const bodyText = personalizeEmailBody(rawBody, lead);
-                  const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
-
-                  await new Promise((resolve) => setTimeout(resolve, getControlledSendDelay()));
-                  const sendResult = await sendGmailMessage({
-                    emailAccountId: emailAccount.id,
-                    userId: campaign.userId,
-                    to: recipient,
-                    subject,
-                    body: bodyText,
-                    threadId: step1.gmailThreadId || undefined,
-                    inReplyTo: step1.messageId || undefined,
-                    unsubscribeUrl,
-                    deliveryId: deliveryRecord.id,
-                  });
-
-                  step2Delivery = await db.emailDelivery.update({
-                    where: { id: deliveryRecord.id },
-                    data: {
-                      status: "Sent",
-                      subject,
-                      body: `${bodyText}\n\nTo stop receiving these emails, unsubscribe: ${unsubscribeUrl}`,
-                      messageId: sendResult.messageId,
-                      gmailThreadId: sendResult.threadId || step1.gmailThreadId,
-                      sentAt: new Date(),
-                      nextAttemptAt: null,
-                      error: null,
-                    },
-                  });
-
-                  await refreshCampaignDeliveryState(campaign.id);
-                  summary.sentFollowUps++;
-                } catch (sendErr) {
-                  const errMsg = sendErr instanceof Error ? sendErr.message : "Failed to send Follow-up 1";
-                  const shouldRetry = isRetryableEmailError(sendErr) && attempt < MAX_DELIVERY_ATTEMPTS;
-                  await db.emailDelivery.update({
-                    where: { id: deliveryRecord.id },
-                    data: {
-                      status: shouldRetry ? "Pending" : "Failed",
-                      nextAttemptAt: shouldRetry ? getEmailRetryAt(attempt) : null,
-                      error: errMsg.slice(0, 4000),
-                    },
-                  });
-                  if (shouldRetry) summary.skipped++;
-                  else summary.failedFollowUps++;
-                  await refreshCampaignDeliveryState(campaign.id);
-                  summary.errors.push(`FU1 failed for ${recipient}: ${errMsg}`);
-                }
-              }
-            } finally {
-              await releaseSenderSendLease(emailAccount.id, campaign.userId, leaseUntil);
-            }
           }
         }
 
@@ -333,7 +269,7 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
         // -------------------------------------------------------------
         const fu2Step = sequence.find((s) => s.step === 3) || sequence[2];
         if (fu2Step && step2Delivery && step2Delivery.status === "Sent" && step2Delivery.sentAt) {
-          const step3Delivery = await db.emailDelivery.findUnique({
+          let step3Delivery = await db.emailDelivery.findUnique({
             where: {
               campaignId_leadId_step: {
                 campaignId: campaign.id,
@@ -343,24 +279,22 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
             },
           });
 
-          if (!step3Delivery || step3Delivery.status === "Pending" || step3Delivery.status === "Failed") {
+          if (!step3Delivery || step3Delivery.status === "Pending") {
             const fu2TargetSendAt = resolveNextSendAt(fu2Step, step2Delivery.sentAt, 2, sequence);
 
             if (now.getTime() >= fu2TargetSendAt.getTime()) {
-              // Check daily limit before sending
-              const currentSent24h = await db.emailDelivery.count({
-                where: {
-                  status: "Sent",
-                  senderEmail: emailAccount.email,
-                  sentAt: { gte: since24h },
-                },
-              });
-              if (currentSent24h >= MAX_EMAILS_PER_SENDER_PER_24_HOURS) {
-                break;
-              }
+              const personalizedStep3 = personalizedMap?.[lead.id]?.find((item) => item.step === 3);
+              const rawSubject = personalizedStep3?.subject || fu2Step?.subject || "Final note on partnership";
+              const rawBody = personalizedStep3?.body || fu2Step?.body || "One final note in case you would like to connect.";
+              const subject = personalizeText(rawSubject, lead);
+              const bodyText = personalizeEmailBody(rawBody, lead);
+              const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
+              const recordedBody = `${bodyText}\n\nTo stop receiving these emails, unsubscribe: ${unsubscribeUrl}`;
 
-              // Create or claim Step 3 delivery
-              const deliveryRecord = await db.emailDelivery.upsert({
+              const scheduledTime = new Date(Date.now() + queuedFollowUpsCount * EXACT_SEND_INTERVAL_MS);
+              queuedFollowUpsCount++;
+
+              await db.emailDelivery.upsert({
                 where: {
                   campaignId_leadId_step: {
                     campaignId: campaign.id,
@@ -374,97 +308,29 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
                   step: 3,
                   recipient,
                   senderEmail: emailAccount.email,
-                  subject: fu2Step.subject,
-                  body: fu2Step.body,
+                  subject,
+                  body: recordedBody,
                   status: "Pending",
+                  nextAttemptAt: scheduledTime,
                 },
                 update: {
                   recipient,
                   senderEmail: emailAccount.email,
+                  subject,
+                  body: recordedBody,
+                  ...(step3Delivery?.nextAttemptAt ? {} : { nextAttemptAt: scheduledTime }),
                 },
               });
-
-              const leaseUntil = await acquireSenderSendLease(emailAccount.id, campaign.userId);
-              if (!leaseUntil) {
-                summary.skipped++;
-                continue;
-              }
-
-              try {
-                const claim = await db.emailDelivery.updateMany({
-                  where: {
-                    id: deliveryRecord.id,
-                    status: { in: ["Pending", "Failed"] },
-                    attemptCount: { lt: MAX_DELIVERY_ATTEMPTS },
-                    OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
-                  },
-                  data: { status: "Sending", attemptCount: { increment: 1 }, nextAttemptAt: null, error: null },
-                });
-
-                if (claim.count === 1) {
-                  const attempt = deliveryRecord.attemptCount + 1;
-                  try {
-                    const personalizedStep3 = personalizedMap?.[lead.id]?.find((item) => item.step === 3);
-                    const rawSubject = personalizedStep3?.subject || fu2Step?.subject || "Final note on partnership";
-                    const rawBody = personalizedStep3?.body || fu2Step?.body || "One final note in case you would like to connect.";
-                    const subject = personalizeText(rawSubject, lead);
-                    const bodyText = personalizeEmailBody(rawBody, lead);
-                    const unsubscribeUrl = createUnsubscribeUrl(campaign.userId, recipient);
-
-                    await new Promise((resolve) => setTimeout(resolve, getControlledSendDelay()));
-                    const sendResult = await sendGmailMessage({
-                      emailAccountId: emailAccount.id,
-                      userId: campaign.userId,
-                      to: recipient,
-                      subject,
-                      body: bodyText,
-                      threadId: step2Delivery.gmailThreadId || step1.gmailThreadId || undefined,
-                      inReplyTo: step2Delivery.messageId || step1.messageId || undefined,
-                      unsubscribeUrl,
-                      deliveryId: deliveryRecord.id,
-                    });
-
-                    await db.emailDelivery.update({
-                      where: { id: deliveryRecord.id },
-                      data: {
-                        status: "Sent",
-                        subject,
-                        body: `${bodyText}\n\nTo stop receiving these emails, unsubscribe: ${unsubscribeUrl}`,
-                        messageId: sendResult.messageId,
-                        gmailThreadId: sendResult.threadId || step2Delivery.gmailThreadId || step1.gmailThreadId,
-                        sentAt: new Date(),
-                        nextAttemptAt: null,
-                        error: null,
-                      },
-                    });
-
-                    await refreshCampaignDeliveryState(campaign.id);
-                    summary.sentFollowUps++;
-                  } catch (sendErr) {
-                    const errMsg = sendErr instanceof Error ? sendErr.message : "Failed to send Follow-up 2";
-                    const shouldRetry = isRetryableEmailError(sendErr) && attempt < MAX_DELIVERY_ATTEMPTS;
-                    await db.emailDelivery.update({
-                      where: { id: deliveryRecord.id },
-                      data: {
-                        status: shouldRetry ? "Pending" : "Failed",
-                        nextAttemptAt: shouldRetry ? getEmailRetryAt(attempt) : null,
-                        error: errMsg.slice(0, 4000),
-                      },
-                    });
-                    if (shouldRetry) summary.skipped++;
-                    else summary.failedFollowUps++;
-                    await refreshCampaignDeliveryState(campaign.id);
-                    summary.errors.push(`FU2 failed for ${recipient}: ${errMsg}`);
-                  }
-                }
-              } finally {
-                await releaseSenderSendLease(emailAccount.id, campaign.userId, leaseUntil);
-              }
             }
           }
         }
       }
     }
+
+    // Process due queued follow-up items sequentially through the queue processor
+    const queueResult = await processAllPendingQueueItems();
+    summary.sentFollowUps = queueResult.sent;
+    summary.failedFollowUps = queueResult.failed;
   } catch (globalErr) {
     const msg = globalErr instanceof Error ? globalErr.message : "Global follow-up scheduler error";
     summary.errors.push(msg);
