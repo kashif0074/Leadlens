@@ -99,27 +99,25 @@ export default function LeadsModule({
     return "all";
   });
 
-  // When a campaign is newly added or activeCampaignId changes, switch to it
-  useEffect(() => {
-    if (activeCampaignId && leads.some((l) => l.campaignId === activeCampaignId)) {
-      setSelectedCampaignId(activeCampaignId);
-    }
-  }, [activeCampaignId, leads]);
-
-  // If selected campaign no longer exists in leads and is not "all", fallback to "all"
-  useEffect(() => {
-    if (selectedCampaignId !== "all" && !leads.some((l) => (l.campaignId || "unassigned") === selectedCampaignId)) {
-      setSelectedCampaignId("all");
-    }
-  }, [leads, selectedCampaignId]);
+  const hasActiveCampaign = Boolean(
+    activeCampaignId && leads.some((lead) => lead.campaignId === activeCampaignId),
+  );
+  const selectedCampaignExists =
+    selectedCampaignId === "all" ||
+    leads.some((lead) => (lead.campaignId || "unassigned") === selectedCampaignId);
+  const effectiveSelectedCampaignId = hasActiveCampaign
+    ? activeCampaignId
+    : selectedCampaignExists
+      ? selectedCampaignId
+      : "all";
 
   // Filter leads to the active campaign tab
   const visibleLeads = useMemo(() => {
-    if (selectedCampaignId === "all") return leads;
-    return leads.filter((l) => (l.campaignId || "unassigned") === selectedCampaignId);
-  }, [leads, selectedCampaignId]);
+    if (effectiveSelectedCampaignId === "all") return leads;
+    return leads.filter((l) => (l.campaignId || "unassigned") === effectiveSelectedCampaignId);
+  }, [leads, effectiveSelectedCampaignId]);
 
-  const currentCampaignGroup = campaignGroups.find((g) => g.id === selectedCampaignId);
+  const currentCampaignGroup = campaignGroups.find((g) => g.id === effectiveSelectedCampaignId);
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(initialSelectedIds && initialSelectedIds.length > 0 ? initialSelectedIds : visibleLeads.map((l) => l.id)),
@@ -169,7 +167,7 @@ export default function LeadsModule({
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-bold text-ink">
-                    {selectedCampaignId === "all"
+                    {effectiveSelectedCampaignId === "all"
                       ? "All Campaign Leads"
                       : currentCampaignGroup?.name || "Campaign Leads"}
                   </h2>
@@ -178,7 +176,7 @@ export default function LeadsModule({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted">
-                  {selectedCampaignId === "all"
+                  {effectiveSelectedCampaignId === "all"
                     ? `Displaying connected leads across ${campaignGroups.length} distinct campaign${campaignGroups.length === 1 ? "" : "s"}.`
                     : `Filtered to leads connected from "${currentCampaignGroup?.name}".`}
                 </p>
@@ -191,7 +189,7 @@ export default function LeadsModule({
                 type="button"
                 onClick={() => setSelectedCampaignId("all")}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  selectedCampaignId === "all"
+                  effectiveSelectedCampaignId === "all"
                     ? "bg-green text-white shadow-xs"
                     : "bg-canvas text-muted hover:bg-mist hover:text-ink border border-line"
                 }`}
@@ -199,7 +197,7 @@ export default function LeadsModule({
                 <span>All Campaigns</span>
                 <span
                   className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                    selectedCampaignId === "all" ? "bg-white/20 text-white" : "bg-mist text-ink"
+                    effectiveSelectedCampaignId === "all" ? "bg-white/20 text-white" : "bg-mist text-ink"
                   }`}
                 >
                   {leads.length}
@@ -207,7 +205,7 @@ export default function LeadsModule({
               </button>
 
               {campaignGroups.map((group) => {
-                const isSelected = selectedCampaignId === group.id;
+                const isSelected = effectiveSelectedCampaignId === group.id;
                 return (
                   <button
                     key={group.id}
@@ -299,7 +297,7 @@ export default function LeadsModule({
           onClearAll={() => setSelectedIds(new Set())}
           onContinue={handleContinue}
           continueLabel={
-            selectedCampaignId === "all"
+            effectiveSelectedCampaignId === "all"
               ? "Review campaign setup"
               : `Review ${currentCampaignGroup?.name ? `"${currentCampaignGroup.name}"` : "campaign"} setup`
           }

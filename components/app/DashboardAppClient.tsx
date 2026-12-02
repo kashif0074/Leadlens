@@ -45,7 +45,20 @@ export default function DashboardAppClient() {
   const [leadGenerationPrompt, setLeadGenerationPrompt] = useState("");
   const [sequenceLeads, setSequenceLeads] = useState<Lead[]>([]);
   const [generatedLeads, setGeneratedLeads] = useState<Lead[]>([]);
-  const [connectedLeads, setConnectedLeads] = useState<Lead[]>([]);
+  const [connectedLeads, setConnectedLeads] = useState<Lead[]>(() => {
+    if (typeof window === "undefined") return [];
+
+    try {
+      const saved = window.localStorage.getItem("leadlens-connected-leads");
+      if (!saved) return [];
+
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      window.localStorage.removeItem("leadlens-connected-leads");
+      return [];
+    }
+  });
   const [leadsActiveCampaignId, setLeadsActiveCampaignId] = useState<string>("");
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
   const [onboardingGenerating, setOnboardingGenerating] = useState(false);
@@ -83,17 +96,6 @@ export default function DashboardAppClient() {
       }
     }
 
-    const savedConnected = window.localStorage.getItem("leadlens-connected-leads");
-    if (savedConnected) {
-      try {
-        const parsed = JSON.parse(savedConnected) as Lead[];
-        if (Array.isArray(parsed)) {
-          setConnectedLeads(parsed);
-        }
-      } catch {
-        window.localStorage.removeItem("leadlens-connected-leads");
-      }
-    }
   }, []);
 
   const handleLeadGenerationComplete = async (context: LeadGenerationContext) => {
