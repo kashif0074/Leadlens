@@ -4,11 +4,10 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   isRetryableEmailError,
   getEmailRetryAt,
-  processAllPendingQueueItems,
   refreshCampaignDeliveryState,
 } from "../lib/emailQueue";
 import { personalizeText, personalizeEmailBody } from "../lib/campaigns";
-import { sendDueFollowUps, resolveNextSendAt } from "../lib/sendDueFollowUps";
+import { resolveNextSendAt } from "../lib/sendDueFollowUps";
 import type { Lead } from "../types";
 
 let passed = 0;
