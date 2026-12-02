@@ -269,7 +269,7 @@ export async function sendDueFollowUps(targetCampaignId?: string) {
         // -------------------------------------------------------------
         const fu2Step = sequence.find((s) => s.step === 3) || sequence[2];
         if (fu2Step && step2Delivery && step2Delivery.status === "Sent" && step2Delivery.sentAt) {
-          let step3Delivery = await db.emailDelivery.findUnique({
+          const step3Delivery = await db.emailDelivery.findUnique({
             where: {
               campaignId_leadId_step: {
                 campaignId: campaign.id,

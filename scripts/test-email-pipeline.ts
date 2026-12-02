@@ -307,7 +307,7 @@ async function runTests() {
     await db.emailAccount.delete({ where: { id: testEmailAccountId } });
     await db.user.delete({ where: { id: testUserId } });
     console.log("  ✓ Test cleanup completed successfully");
-  } catch (err: any) {
+  } catch (err) {
     console.error("  ✗ Error during database simulation test:", err);
     failed++;
   }

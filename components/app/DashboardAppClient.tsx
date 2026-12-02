@@ -95,7 +95,6 @@ export default function DashboardAppClient() {
         window.localStorage.removeItem("leadlens-workspace-context");
       }
     }
-
   }, []);
 
   const handleLeadGenerationComplete = async (context: LeadGenerationContext) => {

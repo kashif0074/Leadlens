@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Layers, Upload } from "lucide-react";
 import type { AppModule, Campaign, Lead } from "../../types";
 import LeadManagementView from "../leads/LeadManagementView";
@@ -98,6 +98,11 @@ export default function LeadsModule({
     }
     return "all";
   });
+  const [manualCampaignSelection, setManualCampaignSelection] = useState<{
+    activeCampaignId: string;
+    leads: Lead[];
+    selectedCampaignId: string;
+  } | null>(null);
 
   const hasActiveCampaign = Boolean(
     activeCampaignId && leads.some((lead) => lead.campaignId === activeCampaignId),
@@ -105,11 +110,25 @@ export default function LeadsModule({
   const selectedCampaignExists =
     selectedCampaignId === "all" ||
     leads.some((lead) => (lead.campaignId || "unassigned") === selectedCampaignId);
-  const effectiveSelectedCampaignId = hasActiveCampaign
-    ? activeCampaignId
-    : selectedCampaignExists
-      ? selectedCampaignId
-      : "all";
+  const hasManualSelectionForCurrentCampaign =
+    manualCampaignSelection?.activeCampaignId === (activeCampaignId || "") &&
+    manualCampaignSelection.leads === leads;
+  const effectiveSelectedCampaignId = hasManualSelectionForCurrentCampaign
+    ? manualCampaignSelection.selectedCampaignId
+    : activeCampaignId && hasActiveCampaign
+      ? activeCampaignId
+      : selectedCampaignExists
+        ? selectedCampaignId
+        : "all";
+
+  const selectCampaign = (campaignId: string) => {
+    setSelectedCampaignId(campaignId);
+    setManualCampaignSelection({
+      activeCampaignId: activeCampaignId || "",
+      leads,
+      selectedCampaignId: campaignId,
+    });
+  };
 
   // Filter leads to the active campaign tab
   const visibleLeads = useMemo(() => {
@@ -119,33 +138,35 @@ export default function LeadsModule({
 
   const currentCampaignGroup = campaignGroups.find((g) => g.id === effectiveSelectedCampaignId);
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(initialSelectedIds && initialSelectedIds.length > 0 ? initialSelectedIds : visibleLeads.map((l) => l.id)),
-  );
-
-  // When visible leads change (e.g. switching campaign tab), ensure selection reflects visible leads
-  useEffect(() => {
-    if (visibleLeads.length > 0) {
-      setSelectedIds((prev) => {
-        const visibleIdSet = new Set(visibleLeads.map((l) => l.id));
-        const hasAnySelected = [...prev].some((id) => visibleIdSet.has(id));
-        if (!hasAnySelected) {
-          return new Set([...prev, ...visibleLeads.map((l) => l.id)]);
-        }
-        return prev;
-      });
+  const [leadSelection, setLeadSelection] = useState<{
+    ids: Set<string>;
+    visibleLeads: Lead[] | null;
+  }>(() => ({
+    ids: new Set(initialSelectedIds && initialSelectedIds.length > 0 ? initialSelectedIds : visibleLeads.map((l) => l.id)),
+    visibleLeads: null,
+  }));
+  const selectedIds = leadSelection.ids;
+  const effectiveSelectedIds = useMemo(() => {
+    if (leadSelection.visibleLeads === visibleLeads || visibleLeads.length === 0) {
+      return selectedIds;
     }
-  }, [visibleLeads]);
+
+    const visibleIdSet = new Set(visibleLeads.map((lead) => lead.id));
+    const hasVisibleSelection = [...selectedIds].some((id) => visibleIdSet.has(id));
+    return hasVisibleSelection
+      ? selectedIds
+      : new Set([...selectedIds, ...visibleLeads.map((lead) => lead.id)]);
+  }, [leadSelection.visibleLeads, selectedIds, visibleLeads]);
 
   const toggleLead = (id: string) => {
-    const next = new Set(selectedIds);
+    const next = new Set(effectiveSelectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setSelectedIds(next);
+    setLeadSelection({ ids: next, visibleLeads });
   };
 
   const handleContinue = () => {
-    const selectedLeads = visibleLeads.filter((lead) => selectedIds.has(lead.id));
+    const selectedLeads = visibleLeads.filter((lead) => effectiveSelectedIds.has(lead.id));
     if (!selectedLeads.length) {
       setFeedback("Select at least one lead before continuing.");
       return;
@@ -187,7 +208,7 @@ export default function LeadsModule({
             <div className="flex flex-wrap items-center gap-1.5 pt-1 lg:pt-0">
               <button
                 type="button"
-                onClick={() => setSelectedCampaignId("all")}
+                onClick={() => selectCampaign("all")}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                   effectiveSelectedCampaignId === "all"
                     ? "bg-green text-white shadow-xs"
@@ -210,7 +231,7 @@ export default function LeadsModule({
                   <button
                     key={group.id}
                     type="button"
-                    onClick={() => setSelectedCampaignId(group.id)}
+                    onClick={() => selectCampaign(group.id)}
                     className={`inline-flex max-w-[200px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                       isSelected
                         ? "bg-green text-white shadow-xs"
@@ -291,10 +312,12 @@ export default function LeadsModule({
       {leads.length > 0 && (
         <LeadManagementView
           leads={visibleLeads}
-          selectedLeadIds={selectedIds}
+          selectedLeadIds={effectiveSelectedIds}
           onToggleLead={toggleLead}
-          onSelectAll={(ids = visibleLeads.map((lead) => lead.id)) => setSelectedIds(new Set(ids))}
-          onClearAll={() => setSelectedIds(new Set())}
+          onSelectAll={(ids = visibleLeads.map((lead) => lead.id)) =>
+            setLeadSelection({ ids: new Set(ids), visibleLeads })
+          }
+          onClearAll={() => setLeadSelection({ ids: new Set(), visibleLeads })}
           onContinue={handleContinue}
           continueLabel={
             effectiveSelectedCampaignId === "all"

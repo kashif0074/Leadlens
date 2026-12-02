@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { useSession, signOut } from "next-auth/react";
 import {
@@ -36,16 +36,11 @@ export default function SettingsModule({ connectedEmail }: SettingsModuleProps) 
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [replyAlerts, setReplyAlerts] = useState(true);
   const [openAlerts, setOpenAlerts] = useState(true);
-  const [pushStatus, setPushStatus] = useState<"default" | "granted" | "denied" | "unsupported">("default");
+  const [pushStatus, setPushStatus] = useState<"default" | "granted" | "denied" | "unsupported">(() => {
+    if (typeof window === "undefined") return "default";
+    return "Notification" in window ? Notification.permission : "unsupported";
+  });
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setPushStatus(Notification.permission);
-    } else {
-      setPushStatus("unsupported");
-    }
-  }, []);
 
   const enableMobilePush = async () => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("Notification" in window)) {
