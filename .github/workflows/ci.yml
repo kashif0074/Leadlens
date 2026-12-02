@@ -1,0 +1,111 @@
+
+name: LeadLens CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: LeadLens Quality Checks
+
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: leadlens_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/leadlens_test
+      REDIS_URL: redis://127.0.0.1:6379
+      NODE_ENV: test
+
+    steps:
+      # 1. Checkout source code
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # 3. Install dependencies
+      - name: Install Dependencies
+        run: npm ci
+
+      # 4. Check code formatting (if configured)
+      - name: Check Formatting
+        run: npm run format:check --if-present
+
+      # 5. ESLint
+      - name: Run ESLint
+        run: npm run lint
+
+      # 6. TypeScript
+      - name: TypeScript Type Check
+        run: npx tsc --noEmit
+
+      # 7. Prisma validation
+      - name: Validate Prisma Schema
+        run: npx prisma validate
+
+      # 8. Generate Prisma Client
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      # 9. Unit Tests
+      - name: Run Unit Tests
+        run: npm run test --if-present
+
+      # 10. Integration Tests
+      - name: Run Integration Tests
+        run: npm run test:integration --if-present
+
+      # 11. API Tests
+      - name: Run API Tests
+        run: npm run test:api --if-present
+
+      # 12. End-to-End Tests
+      - name: Run E2E Tests
+        run: npm run test:e2e --if-present
+
+      # 13. Production Build
+      - name: Build Application
+        run: npm run build
+
+      # 14. Dependency Security Audit
+      - name: Security Audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
